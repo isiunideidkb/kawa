@@ -10,7 +10,7 @@ public class UByte extends UnsignedPrim implements Comparable<UByte> {
 
     public int intValue() { return ival & 0xFF; }
 
-    public IntNum toIntNum() { return IntNum.valueOf(ival & 0xFFFF); }
+    public IntNum toIntNum() { return IntNum.valueOf(ival & 0xFF); }
 
     public boolean equals(Object obj) {
         return obj instanceof UByte

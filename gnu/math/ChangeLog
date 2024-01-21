@@ -1,3 +1,7 @@
+2024-01-21  Per Bothner  <per@bothner.com>
+
+	* UByte.java (toIntNum): Fix copy-paste bug.
+
 2020-03-18  Per Bothner  <per@bothner.com>
 
 	* FixedRealFormat.java: Better handling for Complex/Quaternions.
