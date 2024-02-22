@@ -453,8 +453,9 @@ check-pitfalls:
 
 MyAnnotType.class: $(srcdir)/MyAnnotType.java
 	CLASSPATH="..$(CLASSPATH_SEPARATOR).$(CLASSPATH_SEPARATOR)$$CLASSPATH" $(JAVAC) -g -d . $?
-annotations1.class: $(srcdir)/annotations1.scm MyAnnotType.class
-	JDK_JAVA_OPTIONS='--add-modules java.xml.ws.annotation' \
+MyFieldAnnotType.class: $(srcdir)/MyFieldAnnotType.java
+	CLASSPATH="..$(CLASSPATH_SEPARATOR).$(CLASSPATH_SEPARATOR)$$CLASSPATH" $(JAVAC) -g -d . $?
+annotations1.class: $(srcdir)/annotations1.scm MyAnnotType.class MyFieldAnnotType.class
 	CLASSPATH=".$(CLASSPATH_SEPARATOR)$$CLASSPATH" $(KAWA) -C $<
 tmp-annotations1.bytecode: annotations1.class
 	$(CPJAVA) gnu.bytecode.dump 'annotations1$$MyClass'.class >tmp-annotations1.bytecode
@@ -463,8 +464,7 @@ check-annotations1: tmp-annotations1.bytecode
 	  then echo '# annotations1 test passes'; \
 	  else echo FAIL annotations1 test; fi
 
-tmp-bad-annotations2.err: bad-annotations2.scm MyAnnotType.class
-	-JDK_JAVA_OPTIONS='--add-modules java.xml.ws.annotation' \
+tmp-bad-annotations2.err: bad-annotations2.scm MyAnnotType.class MyFieldAnnotType.class
 	$(CPKAWA) -C $< 2>&1 \
         | sed -e '/Picked up JDK_JAVA_OPTIONS/d' -e '/[(]compiling/d' -e 's|^.*/$(<F)|$(<F)|' >tmp-bad-annotations2.err
 check-annotations2: tmp-bad-annotations2.err
@@ -744,7 +744,8 @@ EXTRA_DIST = testing.scm test-utils.scm \
   MySAXApp.java MySAXApp.expected r5rs_pitfall.scm \
   HelloCgiK.expected HelloCgiS.expected HelloCgiX.expected \
   inlining-test.scm inlining.expected cycle1.scm cycle2.scm test-cycle12.scm \
-  MyAnnotType.java annotations1.scm annotations1-bytecode.expected\
+  MyAnnotType.java MyFieldAnnotType.java\
+  annotations1.scm annotations1-bytecode.expected\
   bad-annotations2.scm bad-annotations2.expected\
   jaxb-annotations3.scm jaxb-annotations3.expected\
   binarytrees.scm binarytrees-output.txt \

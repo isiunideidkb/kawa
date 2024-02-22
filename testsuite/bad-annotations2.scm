@@ -12,7 +12,7 @@
    ::integer)
   (y
    (@java.lang.Override)
-   (@javax.annotation.Resource
-    type: java.util.ArrayList)
+   (@MyFieldAnnotType
+    clvalue: java.util.ArrayList)
    :: integer)
 )
