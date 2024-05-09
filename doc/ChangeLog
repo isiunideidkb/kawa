@@ -1,3 +1,7 @@
+2024-05-08  Per Bothner  <per@bothner.com>
+
+	* kawa.texi (Implemented SRFIs): Note that SRFI-251 is implemented.
+
 2021-09-22  Per Bothner  <per@bothner.com>
 
 	* Makefile.am: Optonally build manual without DocBook.
