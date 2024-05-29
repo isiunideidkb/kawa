@@ -355,9 +355,9 @@
             (gnu.lists.IString$SubString istr 0 cp-start 0
                                          (istr:offsetByCodePoints cp-start))))
       (gnu.lists.IString:valueOf(str:subSequence
+                                 0
                                  (java.lang.Character:offsetByCodePoints
-                                  str end (- nchars))
-                                 end))))
+                                  str end (- nchars))))))
 
 (define (string-replace string1::string string2::string start1::int end1::int
                         #!optional (start2::int 0) (end2::int 0 supplied-end2))

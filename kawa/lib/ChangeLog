@@ -1,3 +1,9 @@
+2024-05-29  Per Bothner  <per@bothner.com>
+
+	* strings_ext.scm (string-drop-right): Fix logic error.
+	Fixes GitLab issue #120 "string-drop-right returns
+	a wrong value when invoked on native strings".
+
 2021-03-06  Alcides Flores  <alcides.fp@gmail.com>
 
 	* srfi/197.scm: Add syntax-case implementation of SRFI 197.
