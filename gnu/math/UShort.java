@@ -1,6 +1,8 @@
 package gnu.math;
+import java.io.*;
 
-public class UShort extends UnsignedPrim implements Comparable<UShort> {
+public class UShort extends UnsignedPrim
+    implements Comparable<UShort>, Externalizable {
     short ival;
     public int numBits() { return 16; }
 
@@ -21,6 +23,15 @@ public class UShort extends UnsignedPrim implements Comparable<UShort> {
 
     public int compareTo(UShort other) {
         return intValue() - other.intValue();
+    }
+
+    public void writeExternal(ObjectOutput out) throws IOException {
+	out.writeShort(ival);
+    }
+
+    public void readExternal(ObjectInput in)
+	throws IOException, ClassNotFoundException {
+	ival = in.readShort();
     }
 
     public static String toString(short ival) {
