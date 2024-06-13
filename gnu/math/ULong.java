@@ -1,6 +1,8 @@
 package gnu.math;
+import java.io.*;
 
-public class ULong extends UnsignedPrim implements Comparable<ULong> {
+public class ULong extends UnsignedPrim
+    implements Comparable<ULong>, Externalizable {
     long ival;
     public int numBits() { return 64; }
 
@@ -26,7 +28,16 @@ public class ULong extends UnsignedPrim implements Comparable<ULong> {
         // long y = other.ival + Long.MIN_VALUE;
         // return x < y ? -1 : x == y ? 0 : 1;
         /* #endif */
-   }
+    }
+
+    public void writeExternal(ObjectOutput out) throws IOException {
+	out.writeLong(ival);
+    }
+
+    public void readExternal(ObjectInput in)
+	throws IOException, ClassNotFoundException {
+	ival = in.readLong();
+    }
 
     public static String toString(long ival) {
         if (ival >= 0)

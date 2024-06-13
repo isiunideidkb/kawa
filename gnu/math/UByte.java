@@ -1,6 +1,8 @@
 package gnu.math;
+import java.io.*;
 
-public class UByte extends UnsignedPrim implements Comparable<UByte> {
+public class UByte extends UnsignedPrim
+    implements Comparable<UByte>, Externalizable {
     byte ival;
     public int numBits() { return 8; }
 
@@ -19,6 +21,15 @@ public class UByte extends UnsignedPrim implements Comparable<UByte> {
 
     public int compareTo(UByte other) {
         return intValue() - other.intValue();
+    }
+
+    public void writeExternal(ObjectOutput out) throws IOException {
+	out.writeByte(ival);
+    }
+
+    public void readExternal(ObjectInput in)
+	throws IOException, ClassNotFoundException {
+	ival = in.readByte();
     }
 
     public static String toString(byte ival) {

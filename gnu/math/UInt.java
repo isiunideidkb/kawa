@@ -1,6 +1,8 @@
 package gnu.math;
+import java.io.*;
 
-public class UInt extends UnsignedPrim implements Comparable<UInt> {
+public class UInt extends UnsignedPrim
+    implements Comparable<UInt>, Externalizable {
     int ival;
     public int numBits() { return 32; }
 
@@ -35,6 +37,15 @@ public class UInt extends UnsignedPrim implements Comparable<UInt> {
         // int y = other.ival + Integer.MIN_VALUE;
         // return x < y ? -1 : x == y ? 0 : 1;
         /* #endif */
+    }
+
+    public void writeExternal(ObjectOutput out) throws IOException {
+	out.writeInt(ival);
+    }
+
+    public void readExternal(ObjectInput in)
+	throws IOException, ClassNotFoundException {
+	ival = in.readInt();
     }
 
     public String toString() { return toString(ival); }

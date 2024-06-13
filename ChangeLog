@@ -1,3 +1,8 @@
+2024-06-13  Maciek Godek <godek.maciek@gmail.com>
+
+	* UByte.java, UShort.java, UInt.java, ULong.java:
+	Implement Externalizable.
+
 2022-10-21  Per Bothner  <per@bothner.com>
 
 	* Makefile.am: Fix --with-android used with --with-java-source.
