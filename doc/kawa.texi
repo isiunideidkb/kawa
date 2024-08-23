@@ -414,6 +414,7 @@ The @code{read-with-shared-structure} is missing, but subsumed by @code{read}.
 @uref{http://srfi.schemers.org/srfi-197/srfi-197.html, SRFI-197}: Pipeline Operators.
 @item
 @uref{http://srfi.schemers.org/srfi-251/srfi-251.html, SRFI-251}: Mixing groups of definitions with expressions within bodies.
+@uref{http://srfi.schemers.org/srfi-253/srfi-253.html, SRFI-253}: Data (Type-)Checking.
 @end itemize
 
 @node Compatibility

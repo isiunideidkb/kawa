@@ -751,6 +751,7 @@
         <file name="kawa/null-5.scm"/>
         <file name="kawa/reflect.scm"/>
         <file name="srfi/197.scm"/>
+        <file name="srfi/253.scm"/>
       </filelist>
     </kawac>
   </target>
