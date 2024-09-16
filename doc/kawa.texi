@@ -1385,19 +1385,19 @@ implicit conversions from explicit casts.
 You can compile Kawa from the source distribution.
 Alternatively, you can install the pre-compiled binary distribution.
 
-You can get Kawa sources and binaries from the Kawa ftp site
-@uref{ftp://ftp.gnu.org/pub/gnu/kawa/},
+You can get Kawa sources and binaries from the Kawa release site
+@uref{https://ftp.gnu.org/pub/gnu/kawa/},
 or from a @uref{http://www.gnu.org/order/ftp.html,mirror site}.
 
 The current release of the Kawa source code is
-@uref{ftp://ftp.gnu.org/pub/gnu/kawa/kawa-@value{VERSION}.tar.gz}.
+@uref{https://ftp.gnu.org/pub/gnu/kawa/kawa-@value{VERSION}.tar.gz}.
 (To unpack @code{.tar.gz} files Windows users can use
 @uref{http://www.7-zip.org/,7-Zip}, which is Free Software.)
 
 The corresponding pre-compiled release
-is @uref{ftp://ftp.gnu.org/pub/gnu/kawa/kawa-@value{VERSION}.zip}.
+is @uref{https://ftp.gnu.org/pub/gnu/kawa/kawa-@value{VERSION}.zip}.
 The most recent snapshot is
-@uref{ftp://ftp.gnu.org/pub/gnu/kawa/kawa-latest.zip}.
+@uref{https://ftp.gnu.org/pub/gnu/kawa/kawa-latest.zip}.
 Instructions for using either are @ref{Binary distribution,here}.
 
 @subsection Getting the development sources using Git
@@ -1771,8 +1771,8 @@ If you have the GNU @samp{readline} library installed, you might try
 adding the @samp{--enable-kawa-frontend} flag.
 This will build the
 @samp{kawa} front-end program, which provides input-line editing
-and an input history.  You can get @samp{readline} from archives
-of GNU programs, including @uref{ftp://www.gnu.org/}.
+and an input history.  If you don't have @samp{readline} installed,
+you can get it @uref{https://www.gnu.org/software/readline/,here}.
 
 Note that using JLine, enabled by @code{--with-jline3},
 is now recommended instead of using the @code{readline} frontend.
@@ -2006,7 +2006,7 @@ Takafumi Shido's
 @uref{http://www.shido.info/lisp/idx_scm_e.html,Yet Another Scheme Tutorial};
 @c dead link Greg Badross @uref{http://www.cs.washington.edu/education/courses/341/99suq/lectures/scheme/,lecture notes};
 Dorai Sitaram's @uref{http://www.ccs.neu.edu/home/dorai/t-y-scheme/t-y-scheme-Z-H-1.html,Teach Yourself Scheme in Fixnum Days}; or
-Paul Wilson's @uref{ftp://ftp.cs.utexas.edu/pub/garbage/cs345/schintro-v14/schintro_toc.html,An Introduction to Scheme and its Implementation}.
+Paul Wilson's @uref{https://docs.scheme.org/schintro/,An Introduction to Scheme and its Implementation}.
 
 @menu
 * Tutorial - Introduction::      Introduction
