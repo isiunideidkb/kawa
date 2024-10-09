@@ -345,10 +345,10 @@ public class FindCapturedVars extends ExpExpVisitor<Void>
     if (decl.getFlag(Declaration.IS_UNKNOWN))
       {
 	// Don't create a closure for a static function/class.
-	for (LambdaExp parent = curLambda; ; parent = parent.outerLambda())
+	for (LambdaExp parent = curLambda;
+             parent != null && parent != declLambda;
+             parent = parent.outerLambda())
 	  {
-	    if (parent == declLambda)
-	      break;
 	    if (parent.nameDecl != null
 		&& parent.nameDecl.getFlag(Declaration.STATIC_SPECIFIED))
 	      {

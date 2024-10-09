@@ -1,3 +1,9 @@
+2024-10-08  Per Bothner  <per@bothner.com>
+
+	* FindCapturedVars.java (capture): Check for null parent.
+	Not sure if it's the right fix, but it fixes a NullPointerException in
+	a bad-code situation, reported by Damien Mattei - and it can't harm.
+
 2022-10-17 Arvydas Silanskas <nma.arvydas.silanskas@gmail.com>
 
 	* LambdaExp.java (allocParameters): Skip parameter annotation parsing logic
