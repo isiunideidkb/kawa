@@ -1,31 +1,45 @@
 (module-name (srfi 253))
+(import (kawa base))
 (module-export check-arg values-checked
-               let-checked lambda-checked case-lambda-checked
-               define-checked)
-(import (scheme case-lambda))
+               check-case
+               lambda-checked define-checked
+               case-lambda-checked
+               define-record-type-checked)
 
-(cond-expand
- (srfi-145 #t)
- ((or r6rs chicken loko)
-  (define-syntax assume
-    (syntax-rules ()
-      ((_ expr . rest)
-       (assert expr)))))
- (else (define-syntax assume
-         (syntax-rules ()
-           ((_ expr . rest)
-            (or expr
-                (error "assumption violated" 'expr . rest)))))))
-
-(cond-expand
- (guile
-  (use-modules (rnrs base) (srfi srfi-16)))
- (else))
+(define-syntax assume
+  (syntax-rules ()
+    ((_ expr . rest)
+     (or expr
+         (error "assumption violated" 'expr . rest)))))
 
 (define-syntax check-arg
-  (syntax-rules ()
-    ((_ pred val . rest)
-     (assume (pred val) "argument should match the specification"  '(pred val) val . rest))))
+  (syntax-rules (:: !
+                    number? complex? real? rational? exact-integer? integer? inexact?
+                    symbol? keyword? list? pair? string? char? vector? procedure? input-port? output-port?
+
+                    number complex real rational integer double
+                    symbol keyword list pair string character vector procedure input-port output-port)
+    ((_ number? val caller)      (! var :: number val))
+    ((_ complex? val caller)     (! var :: complex val))
+    ((_ real? val caller)        (! var :: real val))
+    ((_ rational? val caller)    (! var :: rational val))
+    ((_ exact-integer? val caller) (! var :: integer val))
+    ((_ integer? val caller)     (! var :: number val))
+    ((_ inexact? val caller)     (! var :: double val))
+    ((_ symbol? val caller)      (! var :: symbol val))
+    ((_ keyword? val caller)     (! var :: keyword val))
+    ((_ list? val caller)        (! var :: list val))
+    ((_ pair? val caller)        (! var :: pair val))
+    ((_ string? val caller)      (! var :: string val))
+    ((_ char? val caller)        (! var :: character val))
+    ((_ vector? val caller)      (! var :: vector val))
+    ((_ procedure? val caller)   (! var :: procedure val))
+    ((_ input-port? val caller)  (! var :: input-port val))
+    ((_ output-port? val caller) (! var :: output-port val))
+    ((_ pred val)
+     (check-arg pred val 'check-arg))
+    ((_ pred val caller)
+     (assume (pred val) "argument should match the specification"  '(pred val) val caller))))
 
 (define-syntax values-checked
   (syntax-rules (as
@@ -40,8 +54,6 @@
     ((_ (complex?) value) (as complexvalue))
     ((_ (real?) value) (as real value))
     ((_ (rational?) value) (as rational value))
-    ;; These are quite opinionated, erring on the side of caution
-    ;; and more lenient types.
     ((_ (exact-integer?) value) (as integer value))
     ((_ (integer?) value) (as integer value))
     ((_ (inexact?) value) (as double value))
@@ -62,77 +74,78 @@
     ((_ (predicate ...) value ...)
      (values (values-checked (predicate) value) ...))))
 
-(define-syntax let-checked
+(define-syntax %check-case
+  (syntax-rules (else)
+    ((_ val (clause ...) (else body ...))
+     (cond
+      clause ...
+      (else body ...)))
+    ((_ val ((clause-check clause-body ...) ...))
+     (cond
+      (clause-check clause-body ...)
+      ...
+      (else (assume (or clause-check ...)
+                    "at least one branch of check-case should be true"
+                    'clause-check ...))))
+    ((_ val (clause ...) (pred body ...) rest ...)
+     (%check-case
+      val
+      (clause ... ((pred val) body ...))
+      rest ...))))
+
+(define-syntax check-case
   (syntax-rules ()
-    ((_ () body ...)
-     (begin body ...))
-    ((_ ((name pred) bindings ...) body ...)
-     (let ((name (values-checked (pred) name)))
-       (let-checked
-        (bindings ...)
-        body ...)))
-    ((_ (((name ...) (pred ...) val) bindings ...) body ...)
-     (call-with-values
-         (lambda () val)
-       (lambda (name ...)
-         (let ((name (values-checked (pred) name))
-               ...)
-           (let-checked
-            (bindings ...)
-            body ...)))))
-    ((_ ((name pred val) bindings ...) body ...)
-     (let ((name (values-checked (pred) val)))
-       (let-checked
-        (bindings ...)
-        body ...)))))
+    ((_ value clause ...)
+     (let ((v value))
+       (%check-case v () clause ...)))))
 
 (define-syntax %lambda-checked
-  (syntax-rules (as
+  (syntax-rules (::
                  number? complex? real? rational? exact-integer? integer? inexact?
                  symbol? keyword? list? pair? string? char?
                  vector? procedure? input-port? output-port?
 
-                 ::number ::complex ::real ::rational ::integer ::double
-                 ::symbol ::keyword ::list ::pair ::string ::character
-                 ::vector ::procedure ::input-port ::output-port)
+                 number complex real rational integer double
+                 symbol keyword list pair string character
+                 vector procedure input-port output-port)
     ((_ name (body ...) (args ...) (checks ...))
      (lambda (args ...)
        checks ...
        body ...))
     ((_ name body (args ...) (checks ...) (arg number?) . rest)
-     (%lambda-checked name body (args ... arg ::number) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: number) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg complex?) . rest)
-     (%lambda-checked name body (args ... arg ::complex) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: complex) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg real?) . rest)
-     (%lambda-checked name body (args ... arg ::real) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: real) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg rational?) . rest)
-     (%lambda-checked name body (args ... arg ::rational) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: rational) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg exact-integer?) . rest)
-     (%lambda-checked name body (args ... arg ::integer) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: integer) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg integer?) . rest)
-     (%lambda-checked name body (args ... arg ::integer) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: integer) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg inexact?) . rest)
-     (%lambda-checked name body (args ... arg ::double) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: double) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg symbol?) . rest)
-     (%lambda-checked name body (args ... arg ::symbol) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: symbol) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg keyword?) . rest)
-     (%lambda-checked name body (args ... arg ::keyword) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: keyword) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg list?) . rest)
-     (%lambda-checked name body (args ... arg ::list) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: list) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg pair?) . rest)
-     (%lambda-checked name body (args ... arg ::pair) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: pair) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg string?) . rest)
-     (%lambda-checked name body (args ... arg ::string) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: string) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg char?) . rest)
-     (%lambda-checked name body (args ... arg ::character) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: character) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg vector?) . rest)
-     (%lambda-checked name body (args ... arg ::vector) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: vector) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg procedure?) . rest)
-     (%lambda-checked name body (args ... arg ::procedure) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: procedure) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg input-port?) . rest)
-     (%lambda-checked name body (args ... arg ::input-port) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: input-port) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg output-port?) . rest)
-     (%lambda-checked name body (args ... arg ::output-port) (checks ...) . rest))
+     (%lambda-checked name body (args ... arg :: output-port) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg pred) . rest)
      (%lambda-checked
       name body
@@ -174,12 +187,12 @@
       (clauses-to-process ...)
       () () (body-to-process ...)))
     ((_ (clauses-so-far ...)
-        (((arg . args-to-process) body-to-process ...) clauses-to-process ...)
+        (((args-to-process ...) body-to-process ...) clauses-to-process ...)
         args-so-far (checks-so-far ...) (body ...))
      (%case-lambda-checked
       (clauses-so-far ... (args-so-far checks-so-far ... body ...))
       (clauses-to-process ...)
-      () () (body-to-process ...) arg . args-to-process))
+      () () (body-to-process ...) args-to-process ...))
     ((_ (clauses-so-far ...)
         ((arg-to-process body-to-process ...) clauses-to-process ...)
         args-so-far (checks-so-far ...) (body ...))
@@ -188,28 +201,22 @@
       (clauses-to-process ...)
       arg-to-process () (body-to-process ...)))
     ((_ (clauses-so-far ...) (clauses-to-process ...)
-        (args-so-far ...) (checks-so-far ...) (body ...) (arg pred) . args)
+        (args-so-far ...) (checks-so-far ...) (body ...) (arg pred) args ...)
      (%case-lambda-checked
       (clauses-so-far ...) (clauses-to-process ...)
       (args-so-far ... arg)
       (checks-so-far ... (check-arg pred arg 'case-lambda-checked))
-      (body ...) . args))
+      (body ...) args ...))
     ((_ (clauses-so-far ...) (clauses-to-process ...)
-        (args-so-far ...) (checks-so-far ...) (body ...) arg . args)
+        (args-so-far ...) (checks-so-far ...) (body ...) arg args ...)
      (%case-lambda-checked
       (clauses-so-far ...) (clauses-to-process ...)
-      (args-so-far ... arg) (checks-so-far ...) (body ...) . args))
-    ((_ (clauses-so-far ...) (clauses-to-process ...)
-        (args-so-far ...) (checks-so-far ...) (body ...) . arg)
-     (%case-lambda-checked
-      (clauses-so-far ...) (clauses-to-process ...)
-      (args-so-far ... . arg) (checks-so-far ...) (body ...)))))
+      (args-so-far ... arg) (checks-so-far ...) (body ...) args ...))))
+
 (define-syntax case-lambda-checked
   (syntax-rules ()
     ((_ (() first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) () () (first-body ...)))
-    ((_ ((first-arg . first-args) first-body ...) rest-clauses ...)
-     (%case-lambda-checked () (rest-clauses ...) () () (first-body ...) first-arg . first-args))
     ((_ (args-var first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) args-var () (first-body ...)))))
 
@@ -221,3 +228,59 @@
     ;; Variable
     ((_ name pred value)
      (define name (values-checked (pred) value)))))
+
+(define-syntax %define-record-type-checked
+  (syntax-rules ()
+    ((_ type-name constructor predicate
+        (fields ...) (field-wrappers ...))
+     (begin
+       (define-record-type
+           type-name constructor predicate
+           fields ...)
+       field-wrappers ...))
+    ((_ type-name constructor predicate
+        (fields ...) (field-wrappers ...) (field pred accessor modifier)
+        fields-to-process ...)
+     (%define-record-type-checked
+      type-name constructor predicate
+      (fields ... (field internal-accessor internal-modifier))
+      (field-wrappers
+       ...
+       (define-checked (accessor (record predicate))
+         (internal-accessor record))
+       (define-checked (modifier (record predicate) (val pred))
+         (internal-modifier record val)))
+      fields-to-process ...))
+    ((_ type-name constructor predicate
+        (fields ...) (field-wrappers ...) (field pred accessor)
+        fields-to-process ...)
+     (%define-record-type-checked
+      type-name constructor predicate
+      (fields ... (field internal-accessor))
+      (field-wrappers
+       ...
+       (define-checked (accessor (record predicate))
+         (internal-accessor record)))
+      fields-to-process ...))))
+
+(define-syntax %wrap-constructor
+  (syntax-rules ()
+    ((_ constructor internal-constructor (arg-names ...) (args ...))
+     (define-checked (constructor args ...)
+       (internal-constructor arg-names ...)))
+    ((_ constructor internal-constructor (arg-names ...) (args ...)
+        (name pred rest ...) fields-to-process ...)
+     (%wrap-constructor constructor internal-constructor
+                        (arg-names ... name) (args ... (name pred))
+                        fields-to-process ...))))
+
+(define-syntax define-record-type-checked
+  (syntax-rules ()
+    ((_ type-name (constructor constructor-args ...) predicate field ...)
+     (begin
+       (%define-record-type-checked
+        type-name
+        (internal-constructor constructor-args ...)
+        predicate
+        () () field ...)
+       (%wrap-constructor constructor internal-constructor () () field ...)))))
