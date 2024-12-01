@@ -217,6 +217,8 @@
   (syntax-rules ()
     ((_ (() first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) () () (first-body ...)))
+    ((_ ((arg args ...) first-body ...) rest-clauses ...)
+     (%case-lambda-checked () (rest-clauses ...) () () (first-body ...) arg args ...))
     ((_ (args-var first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) args-var () (first-body ...)))))
 
