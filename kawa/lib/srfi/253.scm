@@ -232,38 +232,42 @@
      (define name (values-checked (pred) value)))))
 
 (define-syntax %define-record-type-checked
-  (syntax-rules ()
-    ((_ type-name constructor predicate
-        (fields ...) (field-wrappers ...))
-     (begin
-       (define-record-type
-           type-name constructor predicate
-           fields ...)
-       field-wrappers ...))
-    ((_ type-name constructor predicate
-        (fields ...) (field-wrappers ...) (field pred accessor modifier)
-        fields-to-process ...)
-     (%define-record-type-checked
-      type-name constructor predicate
-      (fields ... (field internal-accessor internal-modifier))
-      (field-wrappers
-       ...
-       (define-checked (accessor (record predicate))
-         (internal-accessor record))
-       (define-checked (modifier (record predicate) (val pred))
-         (internal-modifier record val)))
-      fields-to-process ...))
-    ((_ type-name constructor predicate
-        (fields ...) (field-wrappers ...) (field pred accessor)
-        fields-to-process ...)
-     (%define-record-type-checked
-      type-name constructor predicate
-      (fields ... (field internal-accessor))
-      (field-wrappers
-       ...
-       (define-checked (accessor (record predicate))
-         (internal-accessor record)))
-      fields-to-process ...))))
+  (lambda (def)
+    (syntax-case def ()
+      ((_ type-name constructor predicate
+          (fields ...) (field-wrappers ...))
+       #'(begin
+           (define-record-type
+               type-name constructor predicate
+               fields ...)
+           field-wrappers ...))
+      ((_ type-name constructor predicate
+          (fields ...) (field-wrappers ...) (field pred accessor modifier)
+          fields-to-process ...)
+       (let ((internal-accessor (gentemp))
+             (internal-modifier (gentemp)))
+         #`(%define-record-type-checked
+            type-name constructor predicate
+            (fields ... (field #,internal-accessor #,internal-modifier))
+            (field-wrappers
+             ...
+             (define-checked (accessor (record predicate))
+               (#,internal-accessor record))
+             (define-checked (modifier (record predicate) (val pred))
+               (#,internal-modifier record val)))
+            fields-to-process ...)))
+      ((_ type-name constructor predicate
+          (fields ...) (field-wrappers ...) (field pred accessor)
+          fields-to-process ...)
+       (let ((internal-accessor (gentemp)))
+         #`(%define-record-type-checked
+            type-name constructor predicate
+            (fields ... (field #,internal-accessor))
+            (field-wrappers
+             ...
+             (define-checked (accessor (record predicate))
+               (#,internal-accessor record)))
+            fields-to-process ...))))))
 
 (define-syntax %wrap-constructor
   (syntax-rules ()
@@ -275,14 +279,15 @@
      (%wrap-constructor constructor internal-constructor
                         (arg-names ... name) (args ... (name pred))
                         fields-to-process ...))))
-
 (define-syntax define-record-type-checked
-  (syntax-rules ()
-    ((_ type-name (constructor constructor-args ...) predicate field ...)
-     (begin
-       (%define-record-type-checked
-        type-name
-        (internal-constructor constructor-args ...)
-        predicate
-        () () field ...)
-       (%wrap-constructor constructor internal-constructor () () field ...)))))
+  (lambda (def)
+    (syntax-case def ()
+      ((_ type-name (constructor constructor-args ...) predicate field ...)
+       (let ((internal-constructor (gentemp)))
+         #`(begin
+             (%define-record-type-checked
+              type-name
+              (#,internal-constructor constructor-args ...)
+              predicate
+              () () field ...)
+             (%wrap-constructor constructor #,internal-constructor () () field ...)))))))
