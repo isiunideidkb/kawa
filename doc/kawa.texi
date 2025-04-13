@@ -18362,6 +18362,8 @@ Throws an exception if that cannot be done.
 Not supported for @var{type} to be a primitive type such as @code{int}.
 @end deffn
 
+@uref{http://srfi.schemers.org/srfi-253/srfi-253.html, SRFI-253} macros like @code{check-arg} and @code{values-checked} are also available in @code{srfi-253} module.
+
 @node Objects Classes and Modules, XML tools, Types, Top
 @chapter Object, Classes and Modules
 
