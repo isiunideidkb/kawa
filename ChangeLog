@@ -1,7 +1,6 @@
-2025-04-13  Artyom Bologov <mail@aartaka.me>
-	* kawa/lib/srfi/253.scm: Add support for Data (Type-)Checking SRFI.
-	Allows for more portable type checking and coercion, in addition
-	to built-in type hints and 'as'.
+2025-04-15  Artyom Bologov <mail@aartaka.me>
+
+	Add support for Data (Type-)Checking SRFI.
 
 2024-06-13  Maciek Godek <godek.maciek@gmail.com>
 

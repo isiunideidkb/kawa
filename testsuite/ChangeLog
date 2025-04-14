@@ -1,3 +1,7 @@
+2025-04-15  Artyom Bologov <mail@aartaka.me>
+
+	* srfi-253-test.scm: Add tests for SRFI 253 compliance.
+
 2023-02-26  Per Bothner  <per@bothner.com>
 	    Robby Zambito (@zambyte)
 

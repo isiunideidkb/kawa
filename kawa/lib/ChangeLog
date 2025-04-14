@@ -1,3 +1,10 @@
+2025-04-15  Artyom Bologov  <mail@aartaka.me>
+
+	* srfi/253.scm: Add support for Data (Type-)Checking SRFI.
+	Allows for more portable type checking and coercion, in addition
+	to built-in type hints and 'as'.
+	* Makefile.am: Compile srfi/253.scm.
+
 2024-05-29  Per Bothner  <per@bothner.com>
 
 	* strings_ext.scm (string-drop-right): Fix logic error.
