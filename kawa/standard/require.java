@@ -118,6 +118,7 @@ public class require extends Syntax
         map("quaternions", "kawa.lib.kawa.quaternions");
         map("srfi-197", LIB_SRFI_PREFIX + "197");
         map("pipeline-operators", LIB_SRFI_PREFIX + "197");
+        map("srfi-253", LIB_SRFI_PREFIX + "253");
     }
 
     public static String mapFeature(String featureName) {

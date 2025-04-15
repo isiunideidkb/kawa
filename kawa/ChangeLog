@@ -1,3 +1,7 @@
+2025-04-15  Artyom Bologov  <mail@aartaka.me>
+
+	* standard/require.java: Map "srfi-253" to new library.
+
 2022-09-19  Per Bothner  <per@bothner.com>
 
 	* standard/define_class.java, standard/object.java:

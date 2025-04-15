@@ -414,6 +414,8 @@ The @code{read-with-shared-structure} is missing, but subsumed by @code{read}.
 @uref{http://srfi.schemers.org/srfi-197/srfi-197.html, SRFI-197}: Pipeline Operators.
 @item
 @uref{http://srfi.schemers.org/srfi-251/srfi-251.html, SRFI-251}: Mixing groups of definitions with expressions within bodies.
+@item
+@uref{http://srfi.schemers.org/srfi-253/srfi-253.html, SRFI-253}: Data (Type-)Checking.
 @end itemize
 
 @node Compatibility
@@ -18359,6 +18361,8 @@ Converts or coerces @var{value} to a value of type @var{type}.
 Throws an exception if that cannot be done.
 Not supported for @var{type} to be a primitive type such as @code{int}.
 @end deffn
+
+@uref{http://srfi.schemers.org/srfi-253/srfi-253.html, SRFI-253} macros like @code{check-arg} and @code{values-checked} are also available in @code{srfi-253} module.
 
 @node Objects Classes and Modules, XML tools, Types, Top
 @chapter Object, Classes and Modules
