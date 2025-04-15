@@ -1,6 +1,7 @@
 2025-04-15  Artyom Bologov <mail@aartaka.me>
 
-	Add support for Data (Type-)Checking SRFI.
+	Add support for Data (Type-)Checking SRFI (253).
+	* build.xml: Add SRFI 253 file.
 
 2024-06-13  Maciek Godek <godek.maciek@gmail.com>
 
