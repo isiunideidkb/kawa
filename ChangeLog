@@ -1,3 +1,7 @@
+2023-02-26  Per Bothner  <per@bothner.com>
+
+	* lang/Translator.java (rewrite): If a SourceName annotation, require exact match.
+
 2025-04-15  Artyom Bologov <mail@aartaka.me>
 
 	Add support for Data (Type-)Checking SRFI (253).
