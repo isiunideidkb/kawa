@@ -305,7 +305,7 @@ public class CompileReflect
             Field field = (Field) part;
             boolean isStaticField = field.getStaticFlag();
             Type ftype = comp.getLanguage().getLangTypeFor(((Field) val1).getType());
-              if (isStatic && ! isStaticField)
+            if (isStatic && ! isStaticField)
                 return new ErrorExp("cannot access non-static field `" + name
                                     + "' using `" + proc.getName() + '\'', comp);
             args[2] = visitor.visit(args[2], ftype);
