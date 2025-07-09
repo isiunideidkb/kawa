@@ -169,7 +169,7 @@ public class Symbol
    * symbol with that namespace-uri and an empty prefix;
    * <li>{@code "{namespace-uri}local-name"} - which is the same as above
    * <li>{@code "prefix{namespace-uri}:local-name"} - which creates a
-   * symbok with that prefix and namespace-uri
+   * symbol with that prefix and namespace-uri
    * </li>
    * <li>{@code "prefix:local-name"}- which creates a symbol with that prefix
    * and an "unknown" namespace-uri, using {@link #makeWithUnknownNamespace};
