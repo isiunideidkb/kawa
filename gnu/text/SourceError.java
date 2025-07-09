@@ -91,8 +91,6 @@ public class SourceError extends SourceLocator.Simple
         try {
             if (isDomTerm)
                 out.append("\033]44;"+(isRepl() ? "repl: true" : "")+"\007");
-            if (isDomTerm)
-                out.append("\033[44;0u");
             String fname;
             if (filename == null)
                 fname = "<unknown>";
