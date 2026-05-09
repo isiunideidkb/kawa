@@ -99,7 +99,7 @@
      (let ((v value))
        (%check-case v () clause ...)))))
 
-(define-syntax %lambda-checked
+(define-syntax %lambda-checked/returning
   (syntax-rules (::
                  number? complex? real? rational? exact-integer? integer? inexact?
                  symbol? keyword? list? pair? string? char?
@@ -108,6 +108,77 @@
                  number complex real rational integer double
                  symbol keyword list pair string character
                  vector procedure input-port output-port)
+    ((_ (args ...) (number?) body ...)
+     (lambda (args ...) :: number
+       body ...))
+    ((_ (args ...) (complex?) body ...)
+     (lambda (args ...) :: complex
+       body ...))
+    ((_ (args ...) (real?) body ...)
+     (lambda (args ...) :: real
+       body ...))
+    ((_ (args ...) (rational?) body ...)
+     (lambda (args ...) :: rational
+       body ...))
+    ((_ (args ...) (exact-integer?) body ...)
+     (lambda (args ...) :: integer
+       body ...))
+    ((_ (args ...) (integer?) body ...)
+     (lambda (args ...) :: integer
+             body ...))
+    ((_ (args ...) (inexact?) body ...)
+     (lambda (args ...) :: double
+             body ...))
+    ((_ (args ...) (symbol?) body ...)
+     (lambda (args ...) :: symbol
+             body ...))
+    ((_ (args ...) (keyword?) body ...)
+     (lambda (args ...) :: keyword
+             body ...))
+    ((_ (args ...) (list?) body ...)
+     (lambda (args ...) :: list
+             body ...))
+    ((_ (args ...) (pair?) body ...)
+     (lambda (args ...) :: pair
+             body ...))
+    ((_ (args ...) (string?) body ...)
+     (lambda (args ...) :: string
+             body ...))
+    ((_ (args ...) (char?) body ...)
+     (lambda (args ...) :: character
+             body ...))
+    ((_ (args ...) (vector?) body ...)
+     (lambda (args ...) :: vector
+             body ...))
+    ((_ (args ...) (procedure?) body ...)
+     (lambda (args ...) :: procedure
+             body ...))
+    ((_ (args ...) (input-port?) body ...)
+     (lambda (args ...) :: input-port
+             body ...))
+    ((_ (args ...) (output-port?) body ...)
+     (lambda (args ...) :: output-port
+             body ...))
+    ((_ (args ...) (returns ...) body ...)
+     (lambda (args ...)
+       (values-checked
+        (returns ...)
+        (begin
+          body ...))))))
+
+(define-syntax %lambda-checked
+  (syntax-rules (:: =>
+                 number? complex? real? rational? exact-integer? integer? inexact?
+                 symbol? keyword? list? pair? string? char?
+                 vector? procedure? input-port? output-port?
+
+                 number complex real rational integer double
+                 symbol keyword list pair string character
+                 vector procedure input-port output-port)
+    ((_ name (=> (returns ...) body ...) (args ...) (checks ...))
+     (%lambda-checked/returning (args ...) (returns ...)
+       checks ...
+       body ...))
     ((_ name (body ...) (args ...) (checks ...))
      (lambda (args ...)
        checks ...
