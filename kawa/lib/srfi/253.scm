@@ -421,11 +421,52 @@
       (args ... arg) (checks ...) . rest))))
 
 (define-syntax define-checked
-  (syntax-rules ()
+  (syntax-rules (::
+                 number? complex? real? rational? exact-integer? integer? inexact?
+                 symbol? keyword? list? pair? string? char?
+                 vector? procedure? input-port? output-port?
+
+                 number complex real rational integer double
+                 symbol keyword list pair string character
+                 vector procedure input-port output-port)
     ;; Procedure
     ((_ (name . args) body ...)
      (%define-checked name (body ...) () () . args))
     ;; Variable
+    ((_ name number? value)
+     (define name :: number value))
+    ((_ name complex? value)
+     (define name :: complex value))
+    ((_ name real? value)
+     (define name :: real value))
+    ((_ name rational? value)
+     (define name :: rational value))
+    ((_ name exact-integer? value)
+     (define name :: integer value))
+    ((_ name integer? value)
+     (define name :: integer value))
+    ((_ name inexact? value)
+     (define name :: double value))
+    ((_ name symbol? value)
+     (define name :: symbol value))
+    ((_ name keyword? value)
+     (define name :: keyword value))
+    ((_ name list? value)
+     (define name :: list value))
+    ((_ name pair? value)
+     (define name :: pair value))
+    ((_ name string? value)
+     (define name :: string value))
+    ((_ name char? value)
+     (define name :: character value))
+    ((_ name vector? value)
+     (define name :: vector value))
+    ((_ name procedure? value)
+     (define name :: procedure value))
+    ((_ name input-port? value)
+     (define name :: input-port value))
+    ((_ name output-port? value)
+     (define name :: output-port value))
     ((_ name pred value)
      (define name (values-checked (pred) value)))))
 
