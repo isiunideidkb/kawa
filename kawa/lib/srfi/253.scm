@@ -175,55 +175,55 @@
                  number complex real rational integer double
                  symbol keyword list pair string character
                  vector procedure input-port output-port)
-    ((_ name (=> (returns ...) body ...) (args ...) (checks ...))
+    ((_ (=> (returns ...) body ...) (args ...) (checks ...))
      (%lambda-checked/returning (args ...) (returns ...)
        checks ...
        body ...))
-    ((_ name (body ...) (args ...) (checks ...))
+    ((_ (body ...) (args ...) (checks ...))
      (lambda (args ...)
        checks ...
        body ...))
-    ((_ name body (args ...) (checks ...) (arg number?) . rest)
-     (%lambda-checked name body (args ... arg :: number) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg complex?) . rest)
-     (%lambda-checked name body (args ... arg :: complex) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg real?) . rest)
-     (%lambda-checked name body (args ... arg :: real) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg rational?) . rest)
-     (%lambda-checked name body (args ... arg :: rational) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg exact-integer?) . rest)
-     (%lambda-checked name body (args ... arg :: integer) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg integer?) . rest)
-     (%lambda-checked name body (args ... arg :: integer) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg inexact?) . rest)
-     (%lambda-checked name body (args ... arg :: double) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg symbol?) . rest)
-     (%lambda-checked name body (args ... arg :: symbol) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg keyword?) . rest)
-     (%lambda-checked name body (args ... arg :: keyword) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg list?) . rest)
-     (%lambda-checked name body (args ... arg :: list) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg pair?) . rest)
-     (%lambda-checked name body (args ... arg :: pair) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg string?) . rest)
-     (%lambda-checked name body (args ... arg :: string) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg char?) . rest)
-     (%lambda-checked name body (args ... arg :: character) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg vector?) . rest)
-     (%lambda-checked name body (args ... arg :: vector) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg procedure?) . rest)
-     (%lambda-checked name body (args ... arg :: procedure) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg input-port?) . rest)
-     (%lambda-checked name body (args ... arg :: input-port) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg output-port?) . rest)
-     (%lambda-checked name body (args ... arg :: output-port) (checks ...) . rest))
-    ((_ name body (args ...) (checks ...) (arg pred) . rest)
+    ((_ body (args ...) (checks ...) (arg number?) . rest)
+     (%lambda-checked body (args ... arg :: number) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg complex?) . rest)
+     (%lambda-checked body (args ... arg :: complex) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg real?) . rest)
+     (%lambda-checked body (args ... arg :: real) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg rational?) . rest)
+     (%lambda-checked body (args ... arg :: rational) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg exact-integer?) . rest)
+     (%lambda-checked body (args ... arg :: integer) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg integer?) . rest)
+     (%lambda-checked body (args ... arg :: integer) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg inexact?) . rest)
+     (%lambda-checked body (args ... arg :: double) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg symbol?) . rest)
+     (%lambda-checked body (args ... arg :: symbol) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg keyword?) . rest)
+     (%lambda-checked body (args ... arg :: keyword) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg list?) . rest)
+     (%lambda-checked body (args ... arg :: list) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg pair?) . rest)
+     (%lambda-checked body (args ... arg :: pair) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg string?) . rest)
+     (%lambda-checked body (args ... arg :: string) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg char?) . rest)
+     (%lambda-checked body (args ... arg :: character) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg vector?) . rest)
+     (%lambda-checked body (args ... arg :: vector) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg procedure?) . rest)
+     (%lambda-checked body (args ... arg :: procedure) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg input-port?) . rest)
+     (%lambda-checked body (args ... arg :: input-port) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg output-port?) . rest)
+     (%lambda-checked body (args ... arg :: output-port) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg pred) . rest)
      (%lambda-checked
-      name body
-      (args ... arg) (checks ... (check-arg pred arg name)) . rest))
-    ((_ name body (args ...) (checks ...) arg . rest)
+      body
+      (args ... arg) (checks ... (check-arg pred arg 'lambda-checked)) . rest))
+    ((_ body (args ...) (checks ...) arg . rest)
      (%lambda-checked
-      name body
+      body
       (args ... arg) (checks ...) . rest))
     ((_ (body ...) (args ...) (checks ...) . last)
      (lambda (args ... . last)
@@ -235,7 +235,7 @@
     ((_ () body ...)
      (lambda () body ...))
     ((_ (arg . args) body ...)
-     (%lambda-checked lambda-checked (body ...) () () arg . args))
+     (%lambda-checked (body ...) () () arg . args))
     ;; Case of arg->list lambda, no-op.
     ((_ arg body ...)
      (lambda arg body ...))))
@@ -293,11 +293,138 @@
     ((_ (args-var first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) args-var () (first-body ...)))))
 
+(define-syntax %define-checked/returning
+  (syntax-rules (::
+                 number? complex? real? rational? exact-integer? integer? inexact?
+                 symbol? keyword? list? pair? string? char?
+                 vector? procedure? input-port? output-port?
+
+                 number complex real rational integer double
+                 symbol keyword list pair string character
+                 vector procedure input-port output-port)
+    ((_ name (args ...) (number?) body ...)
+     (define (name args ...) :: number
+       body ...))
+    ((_ name (args ...) (complex?) body ...)
+     (define (name args ...) :: complex
+       body ...))
+    ((_ name (args ...) (real?) body ...)
+     (define (name args ...) :: real
+       body ...))
+    ((_ name (args ...) (rational?) body ...)
+     (define (name args ...) :: rational
+       body ...))
+    ((_ name (args ...) (exact-integer?) body ...)
+     (define (name args ...) :: integer
+       body ...))
+    ((_ name (args ...) (integer?) body ...)
+     (define (name args ...) :: integer
+             body ...))
+    ((_ name (args ...) (inexact?) body ...)
+     (define (name args ...) :: double
+             body ...))
+    ((_ name (args ...) (symbol?) body ...)
+     (define (name args ...) :: symbol
+             body ...))
+    ((_ name (args ...) (keyword?) body ...)
+     (define (name args ...) :: keyword
+             body ...))
+    ((_ name (args ...) (list?) body ...)
+     (define (name args ...) :: list
+             body ...))
+    ((_ name (args ...) (pair?) body ...)
+     (define (name args ...) :: pair
+             body ...))
+    ((_ name (args ...) (string?) body ...)
+     (define (name args ...) :: string
+             body ...))
+    ((_ name (args ...) (char?) body ...)
+     (define (name args ...) :: character
+             body ...))
+    ((_ name (args ...) (vector?) body ...)
+     (define (name args ...) :: vector
+             body ...))
+    ((_ name (args ...) (procedure?) body ...)
+     (define (name args ...) :: procedure
+             body ...))
+    ((_ name (args ...) (input-port?) body ...)
+     (define (name args ...) :: input-port
+             body ...))
+    ((_ name (args ...) (output-port?) body ...)
+     (define (name args ...) :: output-port
+             body ...))
+    ((_ name (args ...) (returns ...) body ...)
+     (define (name args ...)
+       (values-checked
+        (returns ...)
+        (begin
+          body ...))))))
+
+(define-syntax %define-checked
+  (syntax-rules (:: =>
+                    number? complex? real? rational? exact-integer? integer? inexact?
+                    symbol? keyword? list? pair? string? char?
+                    vector? procedure? input-port? output-port?
+
+                    number complex real rational integer double
+                    symbol keyword list pair string character
+                    vector procedure input-port output-port)
+    ((_ name (=> (returns ...) body ...) (args ...) (checks ...))
+     (%define-checked/returning name (args ...) (returns ...)
+                                checks ...
+                                body ...))
+    ((_ name (body ...) (args ...) (checks ...))
+     (define (name args ...)
+       checks ...
+       body ...))
+    ((_ name body (args ...) (checks ...) (arg number?) . rest)
+     (%define-checked name body (args ... arg :: number) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg complex?) . rest)
+     (%define-checked name body (args ... arg :: complex) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg real?) . rest)
+     (%define-checked name body (args ... arg :: real) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg rational?) . rest)
+     (%define-checked name body (args ... arg :: rational) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg exact-integer?) . rest)
+     (%define-checked name body (args ... arg :: integer) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg integer?) . rest)
+     (%define-checked name body (args ... arg :: integer) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg inexact?) . rest)
+     (%define-checked name body (args ... arg :: double) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg symbol?) . rest)
+     (%define-checked name body (args ... arg :: symbol) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg keyword?) . rest)
+     (%define-checked name body (args ... arg :: keyword) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg list?) . rest)
+     (%define-checked name body (args ... arg :: list) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg pair?) . rest)
+     (%define-checked name body (args ... arg :: pair) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg string?) . rest)
+     (%define-checked name body (args ... arg :: string) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg char?) . rest)
+     (%define-checked name body (args ... arg :: character) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg vector?) . rest)
+     (%define-checked name body (args ... arg :: vector) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg procedure?) . rest)
+     (%define-checked name body (args ... arg :: procedure) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg input-port?) . rest)
+     (%define-checked name body (args ... arg :: input-port) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg output-port?) . rest)
+     (%define-checked name body (args ... arg :: output-port) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg pred) . rest)
+     (%define-checked
+      name body
+      (args ... arg) (checks ... (check-arg pred arg name)) . rest))
+    ((_ name body (args ...) (checks ...) arg . rest)
+     (%define-checked
+      name body
+      (args ... arg) (checks ...) . rest))))
+
 (define-syntax define-checked
   (syntax-rules ()
     ;; Procedure
     ((_ (name . args) body ...)
-     (define name (%lambda-checked name (body ...) () () . args)))
+     (%define-checked name (body ...) () () . args))
     ;; Variable
     ((_ name pred value)
      (define name (values-checked (pred) value)))))

@@ -2,6 +2,8 @@
 
 	* srfi/253.scm: Add return type checking to lambda-checked and the
 	like.
+	* srfi/253.scm: Inline type checking into define-checked, instead
+	of delegating to lambda-checked (optimization.)
 
 2025-04-15  Artyom Bologov  <mail@aartaka.me>
 
