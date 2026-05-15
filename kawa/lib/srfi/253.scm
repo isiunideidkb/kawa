@@ -241,7 +241,8 @@
      (lambda arg body ...))))
 
 (define-syntax %case-lambda-checked
-  (syntax-rules ()
+  (syntax-rules (=>)
+    ;; Terminal case, generate the actual lambda
     ((_ (clauses-so-far ...)
         ()
         args-so-far (checks-so-far ...) (body ...))
@@ -250,6 +251,15 @@
        (args-so-far
         checks-so-far ...
         body ...)))
+    ;; Empty arglist with returns
+    ((_ (clauses-so-far ...)
+        ((() => (returns ...) body-to-process ...) clauses-to-process ...)
+        args-so-far (checks-so-far ...) (body ...))
+     (%case-lambda-checked
+      (clauses-so-far ... (args-so-far checks-so-far ... body ...))
+      (clauses-to-process ...)
+      () () (values-checked (returns ...) (begin body-to-process ...))))
+    ;; Empty arglist without returns
     ((_ (clauses-so-far ...)
         ((() body-to-process ...) clauses-to-process ...)
         args-so-far (checks-so-far ...) (body ...))
@@ -257,6 +267,15 @@
       (clauses-so-far ... (args-so-far checks-so-far ... body ...))
       (clauses-to-process ...)
       () () (body-to-process ...)))
+    ;; Regular args with returns
+    ((_ (clauses-so-far ...)
+        (((args-to-process ...) => (returns ...) body-to-process ...) clauses-to-process ...)
+        args-so-far (checks-so-far ...) (body ...))
+     (%case-lambda-checked
+      (clauses-so-far ... (args-so-far checks-so-far ... body ...))
+      (clauses-to-process ...)
+      () () ((values-checked (returns ...) (begin body-to-process ...))) args-to-process ...))
+    ;; Regular args without returns
     ((_ (clauses-so-far ...)
         (((args-to-process ...) body-to-process ...) clauses-to-process ...)
         args-so-far (checks-so-far ...) (body ...))
@@ -264,6 +283,15 @@
       (clauses-so-far ... (args-so-far checks-so-far ... body ...))
       (clauses-to-process ...)
       () () (body-to-process ...) args-to-process ...))
+    ;; Rest arg with returns
+    ((_ (clauses-so-far ...)
+        ((arg-to-process => (returns ...) body-to-process ...) clauses-to-process ...)
+        args-so-far (checks-so-far ...) (body ...))
+     (%case-lambda-checked
+      (clauses-so-far ... (args-so-far checks-so-far ... body ...))
+      (clauses-to-process ...)
+      arg-to-process () ((values-checked (returns ...) (begin body-to-process ...)))))
+    ;; Rest arg without returns
     ((_ (clauses-so-far ...)
         ((arg-to-process body-to-process ...) clauses-to-process ...)
         args-so-far (checks-so-far ...) (body ...))
@@ -271,6 +299,7 @@
       (clauses-so-far ... (args-so-far checks-so-far ... body ...))
       (clauses-to-process ...)
       arg-to-process () (body-to-process ...)))
+    ;; Predicate-bearing checked arg
     ((_ (clauses-so-far ...) (clauses-to-process ...)
         (args-so-far ...) (checks-so-far ...) (body ...) (arg pred) args ...)
      (%case-lambda-checked
@@ -278,6 +307,7 @@
       (args-so-far ... arg)
       (checks-so-far ... (check-arg pred arg 'case-lambda-checked))
       (body ...) args ...))
+    ;; Regular arg
     ((_ (clauses-so-far ...) (clauses-to-process ...)
         (args-so-far ...) (checks-so-far ...) (body ...) arg args ...)
      (%case-lambda-checked
@@ -285,11 +315,26 @@
       (args-so-far ... arg) (checks-so-far ...) (body ...) args ...))))
 
 (define-syntax case-lambda-checked
-  (syntax-rules ()
+  (syntax-rules (=>)
+    ;; First clause: empty arglist with returns
+    ((_ (() => (returns ...) first-body ...) rest-clauses ...)
+     (%case-lambda-checked () (rest-clauses ...) () ()
+                           ((values-checked (returns ...) (begin first-body ...)))))
+    ;; First clause: empty arglist without returns
     ((_ (() first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) () () (first-body ...)))
+    ;; First clause: regular args with returns
+    ((_ ((arg args ...) => (returns ...) first-body ...) rest-clauses ...)
+     (%case-lambda-checked () (rest-clauses ...) () ()
+                           ((values-checked (returns ...) (begin first-body ...))) arg args ...))
+    ;; First clause: regular args without returns
     ((_ ((arg args ...) first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) () () (first-body ...) arg args ...))
+    ;; First clause: rest arg with returns
+    ((_ (args-var => (returns ...) first-body ...) rest-clauses ...)
+     (%case-lambda-checked () (rest-clauses ...) args-var ()
+                           ((values-checked (returns ...) (begin first-body ...)))))
+    ;; First clause: rest arg without returns
     ((_ (args-var first-body ...) rest-clauses ...)
      (%case-lambda-checked () (rest-clauses ...) args-var () (first-body ...)))))
 
