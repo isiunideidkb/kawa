@@ -13,7 +13,7 @@ build_script:
     stage: build_and_test
     script:
         - dnf -y install make gcc findutils texinfo automake
-        - dnf -y install java-1.8.0-openjdk-devel
+        - dnf -y install java-devel
         - ./autogen.sh
         - ./configure
         - make
