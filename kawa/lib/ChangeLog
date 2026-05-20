@@ -4,6 +4,7 @@
 	like.
 	* srfi/253.scm: Inline type checking into define-checked, instead
 	of delegating to lambda-checked (optimization.)
+	* srfi/253.scm: Support check-impl?, SRFI 273 auxiliary syntax
 
 2025-04-15  Artyom Bologov  <mail@aartaka.me>
 

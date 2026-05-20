@@ -36,6 +36,7 @@
     ((_ procedure? val caller)   (! var :: procedure val))
     ((_ input-port? val caller)  (! var :: input-port val))
     ((_ output-port? val caller) (! var :: output-port val))
+    ((_ (check-impl? type) val caller) (! var :: type val))
     ((_ pred val)
      (check-arg pred val 'check-arg))
     ((_ pred val caller)
@@ -67,6 +68,7 @@
     ((_ (procedure?) value) (as procedure value))
     ((_ (input-port?) value) (as input-port value))
     ((_ (output-port?) value) (as output-port value))
+    ((_ (check-impl? type) val caller) (as type value))
     ((_ (predicate) value)
      (let ((v value))
        (check-arg predicate v 'values-checked)
@@ -159,6 +161,9 @@
     ((_ (args ...) (output-port?) body ...)
      (lambda (args ...) :: output-port
              body ...))
+    ((_ (args ...) ((check-impl? type)) body ...)
+     (lambda (args ...) :: type
+             body ...))
     ((_ (args ...) (returns ...) body ...)
      (lambda (args ...)
        (values-checked
@@ -217,6 +222,8 @@
      (%lambda-checked body (args ... arg :: input-port) (checks ...) . rest))
     ((_ body (args ...) (checks ...) (arg output-port?) . rest)
      (%lambda-checked body (args ... arg :: output-port) (checks ...) . rest))
+    ((_ body (args ...) (checks ...) (arg (check-impl? type)) . rest)
+     (%lambda-checked body (args ... arg :: type) (checks ...) . rest))
     ((_ body (args ...) (checks ...) (arg pred) . rest)
      (%lambda-checked
       body
@@ -398,6 +405,9 @@
     ((_ name (args ...) (output-port?) body ...)
      (define (name args ...) :: output-port
              body ...))
+    ((_ name (args ...) ((check-impl? type)) body ...)
+     (define (name args ...) :: type
+             body ...))
     ((_ name (args ...) (returns ...) body ...)
      (define (name args ...)
        (values-checked
@@ -456,6 +466,8 @@
      (%define-checked name body (args ... arg :: input-port) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg output-port?) . rest)
      (%define-checked name body (args ... arg :: output-port) (checks ...) . rest))
+    ((_ name body (args ...) (checks ...) (arg (check-impl? type)) . rest)
+     (%define-checked name body (args ... arg :: type) (checks ...) . rest))
     ((_ name body (args ...) (checks ...) (arg pred) . rest)
      (%define-checked
       name body
@@ -512,6 +524,8 @@
      (define name :: input-port value))
     ((_ name output-port? value)
      (define name :: output-port value))
+    ((_ name (check-impl? type) value)
+     (define name :: type value))
     ((_ name pred value)
      (define name (values-checked (pred) value)))))
 
