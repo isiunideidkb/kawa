@@ -169,7 +169,7 @@ version of this document) is @uref{http://www.gnu.org/software/kawa/}.
 
 @c (blank line needed above) @end ifnotdocbook
 
-The @ref{Tutorial,Kawa tutorial} is useful to get stated.
+The @ref{Tutorial,Kawa tutorial} is useful to get started.
 While it is woefully incomplete, it does link to some other more in-depth
 (but not Kawa-specific) Scheme tutorials.
 
