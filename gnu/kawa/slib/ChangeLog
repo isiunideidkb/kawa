@@ -1,3 +1,8 @@
+2026-06-25  Retropikzel <retropikzel@iki.fi>
+
+	* testing.scm (srfi-9): Fix eq -> eq?.
+	Reported on srfi-64 list.
+
 2019-12-28  Per Bothner  <per@bothner.com>
 
 	* srfi14.scm (|char-set:graphic| etc): Add escaped declarations.
