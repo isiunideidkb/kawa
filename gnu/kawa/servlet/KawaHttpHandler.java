@@ -170,7 +170,7 @@ public class KawaHttpHandler
             if (requestStr.startsWith(contextPath)) {
                 requestStr = requestStr.substring(contextPath.length()-1);
             }
-            if ("/".equals(requestStr)) { 
+            if ("/".equals(requestStr)) {
                 requestStr = defaultUrl;
                 hctx.setResponseHeader("Location", requestStr);
                 hctx.sendResponseHeaders(301, null, -1);
