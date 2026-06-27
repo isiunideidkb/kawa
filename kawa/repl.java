@@ -941,8 +941,10 @@ public class repl extends Procedure0or1 {
                 return null;
             }
             /* #ifdef use:com.sun.net.httpserver */
-            String defaultUrl = "index.html";
+            String defaultUrl = "index.xhtml";
             String pathPrefix = "jar:file:" + manualFile + "!/OEBPS";
+            /* If manual generated using makeinfo --epub, then:
+             * String pathPrefix = "jar:file:" + manualFile + "!/EPUB/xhtml";*/
             gnu.kawa.servlet.KawaHttpHandler.addStaticFileHandler("/kawa-manual/",
                                                                   pathPrefix, defaultUrl, true);
             int htport = 0;

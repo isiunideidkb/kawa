@@ -1,3 +1,7 @@
+2026-06-27  Per Bothner  <per@bothner.com>
+
+	* repl.java (browseManual): Update to use xhtml extension for manual.
+
 2025-04-15  Artyom Bologov  <mail@aartaka.me>
 
 	* standard/require.java: Map "srfi-253" to new library.
