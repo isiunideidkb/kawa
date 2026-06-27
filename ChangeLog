@@ -1,3 +1,10 @@
+2026-06-27  Per Bothner  <per@bothner.com>
+
+	* configure.ac (WITH_DOCBOOK): Replace by WITH_DOCBOOK_STYLESHEETS.
+	Fixes inconsistent/redundant variable usage.
+	* doc/Makefile.am: Update accordingly.
+	* doc/Maefile.am (kawa-manual.epub): Add rule not requiring docbook.
+
 2023-02-26  Per Bothner  <per@bothner.com>
 
 	* lang/Translator.java (rewrite): If a SourceName annotation, require exact match.

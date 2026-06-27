@@ -113,7 +113,7 @@ HTML_TARGET_DIRECTORY = $(builddir)/web
 
 DOCBOOK_XSL_DIR = @DOCBOOK_STYLESHEETS_PATH@
 
-if WITH_DOCBOOK
+if WITH_DOCBOOK_STYLESHEETS
 $(HTML_TARGET_DIRECTORY)/index.html: kawa.xml Makefile
 	sed \
 	  -e '/<title>Kawa Scheme Tutorial/,/<title>Reference Documentation/s|<imagedata fileref="images/|<imagedata fileref="../images/|' \
@@ -147,7 +147,8 @@ endif
 	mkdir -p $(HTML_TARGET_DIRECTORY)/images
 	cp $(DOC_IMAGES) $(HTML_TARGET_DIRECTORY)/images/
 
-# There is some weuid bug causing "tutorial/XXX.xhtml" to be
+if WITH_DOCBOOK_STYLESHEETS
+# There is some weird bug causing "tutorial/XXX.xhtml" to be
 # treated as "XXX.xhtml", so use "tutorial-XXX.xhtml" instead.
 kawa-manual.epub: kawa.xml
 	sed \
@@ -177,7 +178,7 @@ kawa-manual.epub: kawa.xml
 	sed -e '/<footer>/,/<.footer>/d' <ebook/OEBPS/bk01-toc.xhtml \
 	  >ebook/OEBPS/ToC.xhtml
 	rm ebook/OEBPS/bk01-toc.xhtml
-	for file in ebook/OEBPS/*.html; do \
+	for file in ebook/OEBPS/*.xhtml; do \
 	  sed -e '/<?xml .*>/d' -e '/<script/s|/>|> </script>|' -i $$file; done
 	cp style/kawa-ebook.css ebook/OEBPS/kawa.css
 	cp style/kawa-ebook.js ebook/OEBPS/kawa-ebook.js
@@ -186,6 +187,11 @@ kawa-manual.epub: kawa.xml
 	mkdir -p ebook/OEBPS/images
 	cp $(DOC_IMAGES) ebook/OEBPS/images/
 	cd ebook && zip -r -q -X ../kawa-manual.epub mimetype META-INF OEBPS
+else
+kawa-manual.epub: $(srcdir)/kawa.texi Makefile
+	$(MAKEINFO) -I=doc --epub --split=section --no-number-sections -c JS_WEBLABELS=omit -c EXTRA_HEAD='<script src="style/kawa-txinfo.js" type="text/javascript"></script>' --css-ref=style/kawa.css $(srcdir)/kawa.texi -o kawa-manual.epub
+
+endif
 
 kashell.html: $(srcdir)/kashell.texi
 	$(MAKEINFO) --html --no-split -o $@ $<
