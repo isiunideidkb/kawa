@@ -406,25 +406,16 @@ public class repl extends Procedure0or1 {
                 if (iArg == maxArg)
                     bad_option(arg);
                 arg = args[iArg++];
-                int version = -1;
-                if (arg.equals("8") || arg.equals("1.8"))
-                    version = ClassType.JDK_1_8_VERSION;
-                else if (arg.equals("7") || arg.equals("1.7"))
-                    version = ClassType.JDK_1_7_VERSION;
-                else if (arg.equals("6") || arg.equals("1.6"))
-                    version = ClassType.JDK_1_6_VERSION;
-                else if (arg.equals("5") || arg.equals("1.5"))
-                    version = ClassType.JDK_1_5_VERSION;
-                else if (arg.equals("1.4"))
-                    version = ClassType.JDK_1_4_VERSION;
-                else if (arg.equals("1.3"))
-                    version = ClassType.JDK_1_3_VERSION;
-                else if (arg.equals("1.2"))
-                    version = ClassType.JDK_1_2_VERSION;
-                else if (arg.equals("1.1"))
-                    version = ClassType.JDK_1_1_VERSION;
-                else
+                int version;
+                try {
+                    version = Integer.parseInt(arg);
+                } catch (NumberFormatException ex) {
+                    version = -1;
+                }
+                if (version <= 5 || version > 50) {
                     bad_option(arg);
+                }
+                version = (44 + version) * 0x10000 + 0;
                 Compilation.defaultClassFileVersion = version;
             } else if (arg.equals ("-P")) {
                 if (iArg == maxArg)

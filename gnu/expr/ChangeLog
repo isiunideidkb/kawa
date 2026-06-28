@@ -1,3 +1,7 @@
+2026-06-27  Per Bothner  <per@bothner.com>
+
+	* Compilation.java (defaultClassFileVersion): Compute from JAVA_SOURCE.
+
 2024-10-08  Per Bothner  <per@bothner.com>
 
 	* FindCapturedVars.java (capture): Check for null parent.

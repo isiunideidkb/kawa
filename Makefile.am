@@ -57,6 +57,8 @@ if WITH_JAVAX_SCRIPT
 META_INF_FILES = $(META_ScriptEngineFactory)
 endif
 
+JAVACFLAGS += --release @JAVA_SOURCE@
+
 misc-classes.stamp: $(java_sources)
 	if test -f misc-classes.stamp; then \
 	  $(JAVAC) -d $(top_builddir) -classpath "$(CLASSPATH)" $(JAVACFLAGS) $?; \
@@ -323,7 +325,7 @@ kawa/Version.java: $(srcdir)/kawa/Version.java.in $(srcdir)/configure.ac
 	&& GIT_REVISION=`cd $(srcdir) && git describe --always --dirty --long --tags 2>/dev/null` \
 	&& test -n "$$GIT_REVISION" \
 	&& GIT_REVISION=" (git describe: $${GIT_REVISION})"; \
-	sed -e 's|VERSION|@VERSION@'"$$GIT_REVISION|" <$(srcdir)/kawa/Version.java.in >$@
+	sed -e 's|VERSION|@VERSION@'"$$GIT_REVISION|" -e 's|"JAVA_SOURCE"|@JAVA_SOURCE@|' <$(srcdir)/kawa/Version.java.in >$@
 
 all-recursive:  kawa/Version.java selected-java-source $(GENERATED_SIMPLEVECTOR_FILES)
 all: lib/kawa.jar lib/kawart.jar $(JLINE_LINK) $(DOMTERM_LINK) $(SERVLET_LINK) \

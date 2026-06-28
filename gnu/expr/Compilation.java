@@ -225,32 +225,7 @@ public class Compilation implements SourceLocator
   }
 
   public static int defaultClassFileVersion =
-    /* #ifdef JAVA10 */
-    // ClassType.JAVA_10_VERSION
-    /* #else */
-    /* #ifdef JAVA9 */
-    // ClassType.JAVA_9_VERSION
-    /* #else */
-    /* #ifdef JAVA8 */
-    ClassType.JDK_1_8_VERSION
-    /* #else */
-    /* #ifdef JAVA7 */
-    // ClassType.JDK_1_7_VERSION
-    /* #else */
-    /* #ifdef JAVA6 */
-    // ClassType.JDK_1_6_VERSION
-    /* #else */
-    /* #ifdef JAVA5 */
-    // ClassType.JDK_1_5_VERSION
-    /* #else */
-    // ClassType.JDK_1_1_VERSION
-    /* #endif */
-    /* #endif */
-    /* #endif */
-    /* #endif */
-    /* #endif */
-    /* #endif */
-    ;
+      (44 + kawa.Version.COMPILED_JAVA_SOURCE) * 0x10000 + 0;
 
   /** The default calling convention.
    * One of the following CALL_WITH_xxx values. */

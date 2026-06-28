@@ -1,5 +1,9 @@
 2026-06-27  Per Bothner  <per@bothner.com>
 
+	* configure.ac: Handle newer version numbers.
+	Change default to Java 17.
+	* Makefile.am (kawa/Version.java): Pass JAVA_SOURCE.
+
 	* configure.ac (WITH_DOCBOOK): Replace by WITH_DOCBOOK_STYLESHEETS.
 	Fixes inconsistent/redundant variable usage.
 	* doc/Makefile.am: Update accordingly.

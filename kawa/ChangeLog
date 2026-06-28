@@ -1,5 +1,8 @@
 2026-06-27  Per Bothner  <per@bothner.com>
 
+	* Version.java.in (COMPILED_JAVA_SOURCE): New static field.
+	* repl.java: Generalize handling of --target flag.
+
 	* repl.java (browseManual): Update to use xhtml extension for manual.
 
 2025-04-15  Artyom Bologov  <mail@aartaka.me>

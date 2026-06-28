@@ -1,3 +1,7 @@
+2026-06-27  Per Bothner  <per@bothner.com>
+
+	* PreProcess.java (version_features): Handle "java10+" and "java20+".
+
 2022-10-24  Per Bothner  <per@bothner.com>
 
 	* generate-charsets.scm: Various optimizations.

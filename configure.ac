@@ -87,8 +87,8 @@ test -z "${with_swing}" -a "$with_awt" == "no" \
   && with_swing=no
 
 with_java_source=`echo ${with_java_source} | tr A-Z a-z`
-# Java 8 is the (current) default
-test "${with_java_source}" = "" && with_java_source=8
+# Java 17 is the (current) default
+test "${with_java_source}" = "" && with_java_source=17
 case "/${with_java_source}/" in
   /1/|/1.1*/) # JDK 1.1 - not supported
     JAVA_SOURCE=1; JAVA_SOURCE_SELECTOR='%java1';;
@@ -112,9 +112,13 @@ case "/${with_java_source}/" in
     JAVA_SOURCE=8; JAVA_SOURCE_SELECTOR='%java8' ;;
   /9/|/1.9*/) # Java 9
     JAVA_SOURCE=9; JAVA_SOURCE_SELECTOR='%java9' ;;
-  [/[1-9][0-9]/]) # Java 10-
+  [/1[0-9]/]) # Java 10-19
     JAVA_SOURCE=${with_java_source};
-    JAVA_SOURCE_SELECTOR="%java${with_java_source}"
+    JAVA_SOURCE_SELECTOR="%java10+"
+    ;;
+  [/[2-9][0-9]/]) # Java 20-
+    JAVA_SOURCE=${with_java_source};
+    JAVA_SOURCE_SELECTOR="%java20+"
     ;;
   /android*/)
         JAVA_SOURCE=android; JAVA_SOURCE_SELECTOR='%android'
@@ -141,7 +145,8 @@ fi
 
 if test -z "$with_httpserver"; then
   case "$JAVA_SOURCE" in
-  6compat5|6|7|8|9)
+  6compat5|6) ;;
+  *)
     test "$with_android" != "" -a "$with_android" != "no" \
       || with_httpserver="yes";;
   esac
