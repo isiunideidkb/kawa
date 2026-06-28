@@ -18,7 +18,7 @@ SERVLET_TESTS = check-HelloCgiS check-HelloCgiK
 endif
 endif
 if WITH_SAX2
-SAX2_TESTS = check-MySAXApp check-jaxb-annotations3
+SAX2_TESTS = check-MySAXApp
 endif
 
 WARN_FLAGS = --warn-undefined-variable --warn-invoke-unknown-method --warn-as-error
@@ -46,7 +46,6 @@ check-no-inline:
 check1:  check-num misc-simple-tests \
   check-ppfile check-system check-text \
   scribble.class check-run-test-scripts check-moduleM \
-  check-annotations1 check-annotations2\
   check-binarytrees check-chameneosredux check-fannkuch check-fannkuchredux check-fasta \
   check-knucleotide check-mandelbrot check-meteor check-nbody \
   check-nsieve check-pidigits check-regexdna check-revcomp \

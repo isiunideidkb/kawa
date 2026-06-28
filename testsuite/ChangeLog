@@ -1,3 +1,9 @@
+2026-06-27  Per Bothner  <per@bothner.com>
+
+	* Makefile.am: Remove requirement for java.xml.ws.annotation module.
+	This is not longer in JDK. Specifically, not have 'check' rule depend
+	on check-annotations1, check-annotations2, check-jaxb-annotations3.
+
 2025-04-15  Artyom Bologov <mail@aartaka.me>
 
 	* srfi-253-test.scm: Add tests for SRFI 253 compliance.
