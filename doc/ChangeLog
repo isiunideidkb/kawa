@@ -1,3 +1,7 @@
+2026-06-27  Per Bothner  <per@bothner.com>
+
+	* kawa.texi: Updates for Java versions handling; building documentation.
+
 2025-04-15  Artyom Bologov  <mail@aartaka.me>
 
 	* kawa.texi: Mention SRFI-253 support.

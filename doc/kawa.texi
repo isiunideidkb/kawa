@@ -129,7 +129,7 @@ END-INFO-DIR-ENTRY
 @end ifinfo
 
 @ifnottex
-@node Top, Installation, (dir), (dir)
+@node Top, Installation
 @top The Kawa Scheme language
 @end ifnottex
 
@@ -1389,7 +1389,7 @@ Alternatively, you can install the pre-compiled binary distribution.
 
 You can get Kawa sources and binaries from the Kawa release site
 @uref{https://ftp.gnu.org/pub/gnu/kawa/},
-or from a @uref{http://www.gnu.org/order/ftp.html,mirror site}.
+or from a @uref{https://www.gnu.org/order/ftp.html,mirror site}.
 
 The current release of the Kawa source code is
 @uref{https://ftp.gnu.org/pub/gnu/kawa/kawa-@value{VERSION}.tar.gz}.
@@ -1673,10 +1673,13 @@ and otherwise use @code{/opt/kawa} do:
 @end example
 
 @item @code{--with-java-source=@var{version}}
-As distributed, the Kawa source code requires Java 8.
-If you only have Java 7, Java 6, or Java 5, use the @code{--with-java-source} option:
+Currently, the default is Java 17, but there is
+no functionality that depends on anything newer than Java 8.
+However, the version number for the generated class files is changed,
+so if you need to run on older JVMs set the version number appropriately.
+For example, if you need to be able to run on Java 8 do:
 @example
-./configure --with-java-source=6
+./configure --with-java-source=8
 @end example
 
 Kawa no longer supports older verisons of Java (JDK 1.4 or older).
@@ -1821,10 +1824,17 @@ You can work around that problem with @code{touch doc/kawa.info}.
 
 @subsection Building the documentation
 
-@subsubsection Plain HTML documentation
+@subsubsection Building HTML documentation
 
-You can build a plain HTML version of the documentation
-(using @code{makeinfo} from the @code{texinfo} distribution):
+You can build documentation in a nicer form suitable for a web-site,
+you need @code{makeinfo} aka @code{texi2any} from the @code{texinfo} distribution):
+@example
+cd doc && make web/index.html
+@end example
+
+You can then point your browser at @code{file:/@var{kawa_srcdir}/doc/web/index.html}. You get a navigation sidebar and keyboard navigation.
+
+If you want just a plain HTML version of the documentation:
 @example
 cd doc && make kawa-html/index.html
 @end example
@@ -1832,19 +1842,7 @@ cd doc && make kawa-html/index.html
 In this case, point your browser at
 @code{file:/@var{kawa_srcdir}/doc/kawa-html/index.html}.
 
-@subsubsection Fancier HTML documentation
-
-To build the documentation in a nicer form suitable for a web-site
-you need @code{makeinfo} @emph{and} the DocBook XSLT tools
-(and to have run @code{configure} with
-the @code{--with-docbook-stylesheets} option):
-@example
-cd doc && make web/index.html
-@end example
-
-You can then point your browser at @code{file:/@var{kawa_srcdir}/doc/web/index.html}.
-
-@subsubsection Using ebook readers or the --browse-manual option
+@subsubsection Using ebook readers or the --browse-manual option (deprecated)
 
 To build an @code{EPUB} file suitable for ebook readers,
 as well as enabling support for the
