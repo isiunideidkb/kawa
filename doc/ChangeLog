@@ -1,3 +1,7 @@
+2026-07-03  Per Bothner  <per@bothner.com>
+
+	* kawa.texi: Comment out no-longer-working -w options. Related updates.
+
 2026-06-27  Per Bothner  <per@bothner.com>
 
 	* kawa.texi: Updates for Java versions handling; building documentation.

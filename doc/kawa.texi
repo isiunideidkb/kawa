@@ -1700,20 +1700,6 @@ the file @code{@var{path}/epub3/chunk.xsl} needs to exist.
 (For example, on Fedora 25 @var{path} can be @code{/usr/share/sgml/docbook/xsl-ns-stylesheets},
 while on Debian use @code{/usr/share/xml/docbook/stylesheet/docbook-xsl-ns}.)
 
-@item @code{--with-domterm}
-@itemx @code{--with-domterm=@var{domterm_home}}
-Compile with extra support for the @ref{Using DomTerm,DomTerm}
-terminal emulator library, where @code{@var{domterm_home}}
-is such that @code{@var{domterm_home}/lib/domterm.jar} exists.
-(Some DomTerm support is built-in regardless.)
-
-If you use this option along with @code{--with-javafx}
-then creating a new @ref{REPL Console,REPL} window
-will create a DomTerm window.
-
-As an optional convenience, you can use the @code{domterm.jar}
-in the Kawa binary distribution.
-
 @item @code{--with-jline3}
 @itemx @code{--with-jline3=@var{jline3.jar}}
 Build support for using @uref{https://github.com/jline/jline3,JLine 3},
@@ -1733,9 +1719,9 @@ in the Kawa binary distribution.
 Compile with extra support for the @ref{Using DomTerm,DomTerm}
 terminal emulator library.  (Some DomTerm support is built-in regardless.)
 
-If you use this option along with @code{--with-javafx}
-then creating a new @ref{REPL Console,REPL} window
-will create a DomTerm window.
+@c If you use this option along with @code{--with-javafx}
+@c then creating a new @ref{REPL Console,REPL} window
+@c will create a DomTerm window.
 
 As an optional convenience, you can use the @code{domterm.jar}
 in the Kawa binary distribution.
@@ -3352,35 +3338,39 @@ Creates a new top-level window, and runs an interactive read-eval-print
 in the new window.  See @ref{New-Window}.
 Same as @code{-e (scheme-window #t)}.
 You can specify multiple @samp{-w} options, and also use @samp{-s}.
+
 @item --help
 Prints out some help.
+
 @item --version
 Prints out the Kawa version number, and then exits.
 
 If Kawa was built with a @code{.git} repository present,
 also prints the result of @code{git describe}.
+
 @anchor{browse-manual-option}
 @item --browse-manual
 @itemx --browse-manual=@var{command}
+@emph{This option needs some work;  is currently not useful.}
 Browse a local copy of the documentation (this manual).
 
 This creates a mini web-server that reads
 from @code{doc/kawa-manual.epub}, which is
 included in the binary distributions, but not built by default from source.
 
-If no @var{command} is specified, creates a
-new mini-browser-window using JavaFX (if the JavaFX modules are available),
-or creates a new window or tab in your default web browser (otherwise).
-If @var{command} is a string containing @code{%U},
-then Kawa replaces @code{%U} with a URL that references itself,
-and then executes the resulting command.
-If @var{command} does not contain @code{%U}, then
-@var{command} becomes @var{command}@code{" %U"}.
-For example to use the Firefox browser to browse the manual do either of:
-@example
-kawa --browse-manual=firefox
-kawa --browse-manual="firefox %U"
-@end example
+@c If no @var{command} is specified, creates a
+@c new mini-browser-window using JavaFX (if the JavaFX modules are available),
+@c or creates a new window or tab in your default web browser (otherwise).
+@c If @var{command} is a string containing @code{%U},
+@c then Kawa replaces @code{%U} with a URL that references itself,
+@c and then executes the resulting command.
+@c If @var{command} does not contain @code{%U}, then
+@c @var{command} becomes @var{command}@code{" %U"}.
+@c For example to use the Firefox browser to browse the manual do either of:
+@c @example
+@c kawa --browse-manual=firefox
+@c kawa --browse-manual="firefox %U"
+@c @end example
 
 @item --server @var{portnum}
 Start a server listening from connections on the specified @var{portnum}.
@@ -4055,7 +4045,7 @@ may not work even with shift pressed.)
 
 Instead of using an existing terminal window for Kawa's REPL console,
 you can request a new window.
-The command-line options @code{-w} creates a new window.
+The command-line option @code{-w} creates a new window.
 Kawa also creates a new window when it needs to create a REPL
 (for example if invoked with no options) and it is not running
 in a console.
@@ -4069,6 +4059,20 @@ if available.
 
 @table @asis
 @item @code{-w}
+@itemx @code{-w}@var{specifier}
+Run a new REPL (using the same JVM) in a new top-level window.
+
+Currently, only the @code{-wswing} option does that,
+and that has limited functionality
+In the past, the default would be to start a @code{domterm} window,
+with sub-options to control the front-end browser.
+That is currently not working; instead
+better to start Kawa under domterm:
+@example
+$ domterm kawa
+@end example
+(If you would like to have the old functionality back, please report an Issue.)
+
 Pick the default/preferred console implementation.
 You can specify your preference with the @code{console:type=} option,
 which is followed by one of the options below (without the @code{"-w"} prefix),
@@ -4077,45 +4081,46 @@ case they are tried in order.
 
 The current default (it may change) is as if you specified:
 @example
-console:type="google-chrome;browser;javafx;swing;console"
+console:type="swing;console"
 @end example
 
-@item @code{-wbrowser}
-Creates a Kawa window or tab in your preferred desktop browser.
-Kawa starts a builtin HTTP and WebSocket server to communicate with the browser.
-@item @code{-wbrowser=@var{command}}
-Uses @var{command} to display the Kawa REPL.
-The @var{command} should include the pattern @code{%U}, which Kawa replaces
-with a URL that it listens to.
-(Alternatively, it can use the pattern @code{%W}, which Kawa replaces
-with the port number of its WebSocket server.  However, this feature may be removed.)
-If the is no @code{%} in the @var{command}, Kawa add @code{" %U"}.
-Thus @code{-wbrowser=firefox} is the same as @code{-wbrowser="firefox %U"}.
-@item @code{-wgoogle-chrome}
-Creates a new Google Chrome window in ``app mode'' - i.e. with no location or menu bar.
-This is the same as @code{-wbrowser="google-chrome --app=%U"}.
+
+@c @item @code{-wbrowser}
+@c Creates a Kawa window or tab in your preferred desktop browser.
+@c Kawa starts a builtin HTTP and WebSocket server to communicate with the browser.
+@c @item @code{-wbrowser=@var{command}}
+@c Uses @var{command} to display the Kawa REPL.
+@c The @var{command} should include the pattern @code{%U}, which Kawa replaces
+@c with a URL that it listens to.
+@c (Alternatively, it can use the pattern @code{%W}, which Kawa replaces
+@c with the port number of its WebSocket server.  However, this feature may be removed.)
+@c If the is no @code{%} in the @var{command}, Kawa add @code{" %U"}.
+@c Thus @code{-wbrowser=firefox} is the same as @code{-wbrowser="firefox %U"}.
+@c @item @code{-wgoogle-chrome}
+@c Creates a new Google Chrome window in ``app mode'' - i.e. with no location or menu bar.
+@c This is the same as @code{-wbrowser="google-chrome --app=%U"}.
 @c @item @code{-wqtdomterm}
 @c Uses the @code{QtDomTerm} application.
 @c Same as @code{-wbrowser="qtdomterm --connect localhost:%W"}, where @code{%W}
 @c is the port of the WebSocke server that Kawa starts.
-@item @code{-wjavafx}
-Creates a new window using JavaFX WebView, which runs in the same JVM as Kawa.
-While this doesn't currently have much in the way of Kawa-specific menus
-or other features, it has the most potential for adding them in the future.
-However, it does require JavaFX, which is not always available,
-and which does not see a lot of love from Oracle. (It uses an old version of WebKit.)
+@c @item @code{-wjavafx}
+@c Creates a new window using JavaFX WebView, which runs in the same JVM as Kawa.
+@c While this doesn't currently have much in the way of Kawa-specific menus
+@c or other features, it has the most potential for adding them in the future.
+@c However, it does require JavaFX, which is not always available,
+@c and which does not see a lot of love from Oracle. (It uses an old version of WebKit.)
 @item @code{-wswing}
 Create a console using the Swing toolkit.
 This is the old implementation of @code{-w}.
 It is deprecated because it only supports the builtin Swing line editing.
 (I.e. neither DomTerm or JLine3 features are available, though
 ``printing'' @ref{Composable pictures,pictures} does work.)
-@item @code{-wserve}
-@itemx @code{-wserve=}@var{port}
-Starts up an HTTP server (along with a WebSocket server),
-but does not automatically create any browser windows.
-Instead you can use any modern browser to load @code{http://localhost:@var{port}/}.
-If @var{port} is not specified, the systems selects it (and prints it out).
+@c @item @code{-wserve}
+@c @itemx @code{-wserve=}@var{port}
+@c Starts up an HTTP server (along with a WebSocket server),
+@c but does not automatically create any browser windows.
+@c Instead you can use any modern browser to load @code{http://localhost:@var{port}/}.
+@c If @var{port} is not specified, the systems selects it (and prints it out).
 @item @code{-wconsole}
 Same as @code{"--"} - i.e. it uses the existing console.
 @item @code{console:type=}@var{preference-list}
