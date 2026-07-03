@@ -139,7 +139,7 @@ $(HTML_TARGET_DIRECTORY)/index.html: kawa.xml Makefile
 	mv $(HTML_TARGET_DIRECTORY)/bk01-toc.html $(HTML_TARGET_DIRECTORY)/ToC.html
 else
 $(HTML_TARGET_DIRECTORY)/index.html: $(srcdir)/kawa.texi Makefile
-	$(MAKEINFO) -I=doc --html --split=section --no-number-sections -c INFO_JS_DIR=style -c JS_WEBLABELS=omit -c EXTRA_HEAD='<script src="style/kawa-txinfo.js" type="text/javascript"></script>' --css-ref=style/kawa.css $(srcdir)/kawa.texi -o $(HTML_TARGET_DIRECTORY)/
+	$(MAKEINFO) -I=doc --html --split=section --no-number-sections -c CHAPTER_HEADER_LEVEL=1 -c INFO_JS_DIR=style -c JS_WEBLABELS=omit -c EXTRA_HEAD='<script src="style/kawa-txinfo.js" type="text/javascript"></script>' --css-ref=style/kawa.css $(srcdir)/kawa.texi -o $(HTML_TARGET_DIRECTORY)/
 endif
 	mkdir -p $(HTML_TARGET_DIRECTORY)/style
 	cp $(srcdir)/style/kawa-logo.png $(srcdir)/style/kawa-txinfo.js $(srcdir)/style/*.css \
