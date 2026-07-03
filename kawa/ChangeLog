@@ -1,5 +1,9 @@
 2026-07-03  Per Bothner  <per@bothner.com>
 
+	* repl.java: Update Copyright year printed by --version.
+
+2026-07-03  Per Bothner  <per@bothner.com>
+
 	* repl.java: Comment out no-longer-working window support.
 
 2026-06-27  Per Bothner  <per@bothner.com>
