@@ -1,3 +1,7 @@
+2026-07-03  Per Bothner  <per@bothner.com>
+
+	* repl.java: Comment out no-longer-working window support.
+
 2026-06-27  Per Bothner  <per@bothner.com>
 
 	* Version.java.in (COMPILED_JAVA_SOURCE): New static field.

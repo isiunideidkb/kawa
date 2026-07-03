@@ -881,10 +881,12 @@ public class repl extends Procedure0or1 {
                 }
                 return "no window type ("+defaults+") worked";
             }
+            /* UNSUPPORTED
             if ("javafx".equals(command)) {
                 Throwable ex = startJfxConsole();
                 return ex == null ? null : ex.toString();
             }
+            */
             if ("swing".equals(command)) {
                 Class.forName("kawa.GuiConsole").newInstance();
                 return null;
@@ -893,12 +895,37 @@ public class repl extends Procedure0or1 {
                 Shell.run(Language.getDefaultLanguage(), Environment.getCurrent());
                 return null;
             }
-            if ("qtdomterm".equals(command))
-                command = "browser=qtdomterm --connect localhost:%W";
-            Object result = Class.forName("kawa.DomTermServer")
-                .getMethod("startDomTermConsole", String.class)
-                .invoke(null, command);
-            return result == null ? null : result.toString();
+            /* FUTURE/BETTER:
+             * Use WebSockets to communicate with DomTerm. Perhaps:
+             * run process: domterm -BCOMMAND ws-connect
+             * This would open a browser/frontend, and print out the URI for a
+             * WebSocket connect that forwards to/from frontend.
+             * URI = read from stdout
+             * var socketBuilder = HttpClient.newHttpClient().newWebSocketBuilder();
+             * var socketFuture = socketBuilder.buildsAsync(uri, new DomListener(...));
+             * socketFuture.thenAccept(ws -> {
+             *   // or possibly skip the entire Backend framework.
+             *   var backend = new DomTermBacked(...);
+             *   ReplWriter termWriter = new ReplWriter(...);
+             *   backend.run(termWriter);
+             * }).join();
+             * class DomListener implements WebSocket.Listener {
+             *   public CompletionStage<?> onText(WebSocket webSocket,
+             *     CharSequence data,
+             *     boolean last) {
+             *       // data from DomTerm frontend (browser).
+             *       // Pass to System.in of Backend.
+             *       backend.processInputCharacters(data);
+             * }}
+             * DEPRECATED/OBSOLETE:
+             * if ("qtdomterm".equals(command))
+             *   command = "browser=qtdomterm --connect localhost:%W";
+             * Object result = Class.forName("kawa.DomTermServer")
+             *  .getMethod("startDomTermConsole", String.class)
+             *  .invoke(null, command);
+             * return result == null ? null : result.toString();
+             */
+            return null;
         } catch (Throwable ex) {
             return "caught exception "+ex.toString();
         }

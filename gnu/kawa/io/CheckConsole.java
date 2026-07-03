@@ -48,7 +48,7 @@ public class CheckConsole {
     public static final ThreadLocation useJLineMouse
         = new ThreadLocation("jline-mouse");
 
-    public static String consoleTypeDefault = "google-chrome;browser;javafx;swing;console";
+    public static String consoleTypeDefault = "swing;console;";
     public static final ThreadLocation consoleType
         = new ThreadLocation("type");
 
