@@ -757,7 +757,7 @@ public class PrimProcedure extends MethodProc {
         startArg = 1;
       }
     // Handle: (invoke-special ThisClass (this) '*init* arg ....)
-    // (This test is perhaps not quote as robust as it should be.)
+    // (This test is perhaps not quite as robust as it should be.)
     else if (opcode() == 183 && mode == 'P' && "<init>".equals(method.getName()))
       {
         // Specifically handle passing a static-link.

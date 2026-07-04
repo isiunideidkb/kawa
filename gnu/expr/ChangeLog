@@ -1,3 +1,10 @@
+2026-07-03  Per Bothner  <per@bothner.com>
+
+	* ApplyExp.java (compile): Skip 'this' parameter if a tail-recursive method.
+	Fixes GitLab issue #128 from Maciek Godek
+	"Errors from methods invoking themselves without explicit (this)".
+	(pushArgs): Change first parameter.
+
 2026-06-27  Per Bothner  <per@bothner.com>
 
 	* Compilation.java (defaultClassFileVersion): Compute from JAVA_SOURCE.

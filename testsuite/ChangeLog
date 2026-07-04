@@ -1,3 +1,10 @@
+2026-07-03  Maciek Godek <godek.maciek@gmail.com>
+            Per Bothner  <per@bothner.com>
+
+	* gl128.scm: New test for GitLab issue #128
+	"Errors from methods invoking themselves without explicit (this)".
+	* Makefile.am (SCRIPTS_TO_RUN): Add gl128.scm.
+
 2026-06-27  Per Bothner  <per@bothner.com>
 
 	* Makefile.am: Remove requirement for java.xml.ws.annotation module.

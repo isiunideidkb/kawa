@@ -249,7 +249,7 @@ public class ApplyExp extends Expression
     int spliceCount = exp.spliceCount();
     int nonSpliceCount = args_length - spliceCount;
     int nonSpliceNonKeyCount = nonSpliceCount - 2 * exp.numKeywordArgs;
-        
+
     if (func_lambda != null)
       {
 	if ((func_lambda.max_args >= 0
@@ -359,7 +359,7 @@ public class ApplyExp extends Expression
     if (func_lambda != null && func_lambda.getInlineOnly() && !tail_recurse
 	&& func_lambda.min_args == nonSpliceCount)
       {
-        pushArgs(func_lambda, exp.args, exp.args.length, null, comp);
+        pushArgs(func_lambda.firstDecl(), exp.args, exp.args.length, null, comp);
         if (func_lambda.getFlag(LambdaExp.METHODS_COMPILED)
             || (exp.isTailCall()
                 && func_lambda.nameDecl != null
@@ -402,7 +402,10 @@ public class ApplyExp extends Expression
       {
         int fixed = func_lambda.min_args;
         incValues = new int[fixed];
-        Declaration rest = pushArgs(func_lambda, exp.args, fixed, incValues, comp);
+        Declaration firstParam = func_lambda.firstDecl();
+        if (firstParam != null && firstParam.isThisParameter())
+            firstParam = firstParam.nextDecl();
+        Declaration rest = pushArgs(firstParam, exp.args, fixed, incValues, comp);
         if (toArray)
             PrimProcedure.compileRestArg(rest.getType(), exp,
                                          0, fixed, comp);
@@ -673,11 +676,10 @@ public class ApplyExp extends Expression
   }
 
   /** Only used for inline- and tail-calls. */
-  private static Declaration pushArgs (LambdaExp lexp,
+  private static Declaration pushArgs (Declaration param,
                                 Expression[] args, int args_length,
                                 int[] incValues, Compilation comp)
   {
-    Declaration param = lexp.firstDecl();
     for (int i = 0; i < args_length; ++i)
       {
         Expression arg = args[i];
