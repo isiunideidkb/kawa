@@ -1,3 +1,14 @@
+2026-07-04  Joeke de Graaf <joeke@posteo.net>
+            Per Bothner  <per@bothner.com>
+
+	* Fix tests on Java versions >= 11.
+	* Added MyFieldAnnotType.java
+	As a replacement for javax.annotation.Resource in annotations1.scm
+	* (annotations1.scm, annotations1-bytecode.expected): MyFieldAnnotType
+	is now used in annotations1.scm instead of javax.annotation.Resource,
+	which is no longer available in newer Java versions.
+	* (bad-annotations2.scm): Update to also use MyFieldAnnotType
+
 2026-07-03  Maciek Godek <godek.maciek@gmail.com>
             Per Bothner  <per@bothner.com>
 

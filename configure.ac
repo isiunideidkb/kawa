@@ -137,10 +137,6 @@ if test -z "$with_sax2" ; then
   esac
 fi
 
-case "$JAVA_SOURCE" in
-6|7|8|9|10) jaxb_available="yes";;
-esac
-
 if test -z "$with_javax_script"; then
   case "$JAVA_SOURCE" in
   6compat5|6|7|8|9) with_javax_script="yes";;
@@ -211,7 +207,6 @@ AM_CONDITIONAL(WITH_JAVAFX_MODULE,
 AM_CONDITIONAL(WITH_SWT, test "$with_swt" = "yes")
 AM_CONDITIONAL(WITH_AWT, test "$with_awt" != "no")
 AM_CONDITIONAL(WITH_SAX2, test "$with_sax2" != "no")
-AM_CONDITIONAL(JAXB_AVAILABLE, test "$jaxb_available" = yes)
 AM_CONDITIONAL(WITH_JAVAX_SCRIPT, test "$with_javax_script" = "yes")
 AM_CONDITIONAL(WITH_HTTPSERVER, test "$with_httpserver" = "yes")
 AM_CONDITIONAL(WITH_XQTS, test "$with_XQTS" != "" -a "$with_XQTS" != "no")

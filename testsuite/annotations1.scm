@@ -20,7 +20,7 @@
     )
    ::integer)
   (y
-   (@MyFieldAnnotType 
+   (@MyFieldAnnotType
     evalue: MyFieldAnnotType:myEnum:TWO
     clvalue: java.util.ArrayList)
    :: integer)
