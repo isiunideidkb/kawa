@@ -6,8 +6,7 @@ import gnu.kawa.util.BoundedHashable;
 
 /**
  * A Sequence is an ordered list of elements.
- * It is similar to and compatible with the Java2 java.util.List interface,
- * but does not require it.
+ * It is extends the java.util.List interface.
  *
  * All standard classes that implement Sequence also extend AbstractSequence.
  * Using AbstractSequence provides default implementations for many methods,
