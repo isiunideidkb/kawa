@@ -1,3 +1,9 @@
+2026-07-14  Sudarshan S Chawathe <chaw@eip10.org>
+            Per Bothner  <per@bothner.com>
+
+	* gl114.scm: New test based on GitLab issue #114
+	"(apply bytevector '(3)) behaves like (make-bytevector 3)".
+
 2026-07-04  Joeke de Graaf <joeke@posteo.net>
             Per Bothner  <per@bothner.com>
 

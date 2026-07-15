@@ -1,3 +1,8 @@
+2026-07-14  Per Bothner  <per@bothner.com>
+
+	* Invoke.java (applyToObject): Fix GitLab issue #114
+	"(apply bytevector '(3)) behaves like (make-bytevector 3)".
+
 2022-09-07  Per Bothner  <per@bothner.com>
 
 	* LazyType.java (LazyType): Add no-op emitCoerceFromObject method.
