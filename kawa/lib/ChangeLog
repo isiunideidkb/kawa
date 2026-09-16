@@ -1,3 +1,9 @@
+2026-09-15  Per Bothner  <per@bothner.com>
+
+	* compile_misc.scm (lengthValidateApply): Fix thinko optimizing length.
+	Fixes GitLab issue #131 - "Inability to
+	compute the length of a string passed as a type-tagged argument".
+
 2026-05-10  Artyom Bologov  <mail@aartaka.me>
 
 	* srfi/253.scm: Add return type checking to lambda-checked and the
