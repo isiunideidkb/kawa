@@ -482,7 +482,7 @@ public class LangPrimType extends PrimType
             unsigned = type == LangPrimType.unsignedLongType;
             if (unsigned ? (IntNum.compare(ivalue, 0) >= 0
                             && IntNum.compare(ivalue,
-                                              IntNum.valueOfUnsigned(-1)) <= 0)
+                                              IntNum.valueOfUnsigned(-1L)) <= 0)
                 : ivalue.inRange(Long.MIN_VALUE, Long.MAX_VALUE)) {
                 long i = ivalue.longValue();
                 return unsigned && ! nativeValue ? ULong.valueOf(i)

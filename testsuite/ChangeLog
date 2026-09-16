@@ -1,3 +1,10 @@
+2026-09-16  Maciek Godek <godek.maciek@gmail.com>
+            Per Bothner  <per@bothner.com>
+
+	* gl132.scm: New test for GitLab issue #132 - spurious "integer N
+	not in range of ulong" for literals >= 2^32.
+	* Makefile.am (SCRIPTS_TO_RUN): Add gl131.scm.
+
 2026-09-15  Maciek Godek <godek.maciek@gmail.com>
             Per Bothner  <per@bothner.com>
 

@@ -1,3 +1,9 @@
+2026-09-16  Per Bothner  <per@bothner.com>
+
+	* LangPrimType.java (convertIntegerLiteral): Make literal long.
+	Fixes GitLab issue #132 - spurious "integer N
+	not in range of ulong" for literals >= 2^32.
+
 2022-06-28  Per Bothner  <per@bothner.com>
 
 	* ReaderTypespec.java (read): Check for end-of-line.
