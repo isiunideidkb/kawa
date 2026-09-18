@@ -334,9 +334,9 @@
                                          (istr:offsetByCodePoints cp-start)
                                          end)))
       (gnu.lists.IString:valueOf(str:subSequence
-                                 0
                                  (java.lang.Character:offsetByCodePoints
-                                  str end (- nchars))))))
+                                  str end (- nchars))
+                                 end))))
 
 (define (string-drop str::string nchars::int)::string
   (let ((noff (gnu.lists.Strings:offsetByCodePoints str nchars 0 0))
@@ -350,7 +350,7 @@
   (if (? istr::gnu.lists.IString str)
       (let* ((cp-end (istr:size))
              (cp-start (- cp-end nchars)))
-        (if (= cp-start 0)
+        (if (= nchars 0)
             istr
             (gnu.lists.IString$SubString istr 0 cp-start 0
                                          (istr:offsetByCodePoints cp-start))))
