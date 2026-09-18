@@ -709,17 +709,43 @@
 
             (test-equal "ab" (string-take "abcdef" 2))
 
+            (test-equal "abcdef" (string-take "abcdef" 6))
+
+            ;; mutable strings take a different code path
+            (test-equal "" (string-take (string-copy "abcdef") 0))
+
+            (test-equal "ab" (string-take (string-copy "abcdef") 2))
+
+            (test-equal "abcdef" (string-take (string-copy "abcdef") 6))
+
             (test-equal "" (string-drop "" 0))
 
             (test-equal "abcdef" (string-drop "abcdef" 0))
 
             (test-equal "cdef" (string-drop "abcdef" 2))
 
+            (test-equal "" (string-drop "abcdef" 6))
+
+            (test-equal "abcdef" (string-drop (string-copy "abcdef") 0))
+
+            (test-equal "cdef" (string-drop (string-copy "abcdef") 2))
+
+            (test-equal "" (string-drop (string-copy "abcdef") 6))
+
             (test-equal "" (string-take-right (string) 0))
 
             (test-equal "" (string-take-right "abcdef" 0))
 
             (test-equal "ef" (string-take-right "abcdef" 2))
+
+            (test-equal "abcdef" (string-take-right "abcdef" 6))
+
+            (test-equal "" (string-take-right (string-copy "abcdef") 0))
+
+            (test-equal "ef" (string-take-right (string-copy "abcdef") 2))
+
+            (test-equal "abcdef"
+                        (string-take-right (string-copy "abcdef") 6))
 
             (test-equal "" (string-drop-right (string) 0))
 
@@ -728,6 +754,16 @@
 
             (test-equal "abcd"
                         (string-drop-right "abcdef" 2))
+
+            (test-equal "" (string-drop-right "abcdef" 6))
+
+            (test-equal "abcdef"
+                        (string-drop-right (string-copy "abcdef") 0))
+
+            (test-equal "abcd"
+                        (string-drop-right (string-copy "abcdef") 2))
+
+            (test-equal "" (string-drop-right (string-copy "abcdef") 6))
 
 
             (test-equal "" (string-take "" 0))
@@ -2845,6 +2881,17 @@
 
   (test-equal "y😂a😼xy" (xsubstring "a😼xy😂" 3 9))
   (test-equal "y😂a😼" (xsubstring "a😼xy😂" -2 2))
+
+  ;; string-take and friends count code points, not code units,
+  ;; for both immutable and mutable strings
+  (test-equal "a😼" (string-take "a😼xy😂" 2))
+  (test-equal "a😼" (string-take (string-copy "a😼xy😂") 2))
+  (test-equal "xy😂" (string-drop "a😼xy😂" 2))
+  (test-equal "xy😂" (string-drop (string-copy "a😼xy😂") 2))
+  (test-equal "y😂" (string-take-right "a😼xy😂" 2))
+  (test-equal "y😂" (string-take-right (string-copy "a😼xy😂") 2))
+  (test-equal "a😼x" (string-drop-right "a😼xy😂" 2))
+  (test-equal "a😼x" (string-drop-right (string-copy "a😼xy😂") 2))
 ))
 ;; end section with UTF-8 literals
 
