@@ -1,3 +1,9 @@
+2026-09-18  Maciek Godek <godek.maciek@gmail.com>
+
+	* strings-test.scm: Double the existing tests to cover FStrings in
+	addition ti IStrings (using string-copy); add tests that involve
+	operations on strings with larger code units.
+
 2026-09-16  Maciek Godek <godek.maciek@gmail.com>
             Per Bothner  <per@bothner.com>
 

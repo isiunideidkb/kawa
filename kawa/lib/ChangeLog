@@ -1,3 +1,10 @@
+2026-09-18  Maciek Godek <godek.maciek@gmail.com>
+
+	* strings_ext.scm (string-take-right): Fix erroneous behavior for
+	FString, reported in GitLab issue #133.
+	* strings_ext.scm (string-drop-right): Fix edge case (dropping
+	entire string), reported in a comment to GitLab issue #133.
+
 2026-09-15  Per Bothner  <per@bothner.com>
 
 	* compile_misc.scm (lengthValidateApply): Fix thinko optimizing length.
