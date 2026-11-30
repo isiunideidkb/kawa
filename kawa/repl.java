@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import gnu.bytecode.ClassType;
-import gnu.kawa.servlet.HttpRequestContext;
 import gnu.kawa.io.CharArrayInPort;
 import gnu.kawa.io.CheckConsole;
 import gnu.kawa.io.InPort;
@@ -259,16 +258,6 @@ public class repl extends Procedure0or1 {
             checkDomTerm();
         for ( ;  iArg < maxArg;  )  {
             String arg = args[iArg++];
-            if (arg.equals("--langserver")) {
-                try {
-                    Class.forName("kawa.langserver.KawaLanguageServer")
-                        .getMethod("main", String[].class)
-                        .invoke(null, (Object) args);
-                } catch (Throwable ex) {
-                    WrappedException.rethrow(ex);
-                }
-                return -1;
-            }
             if (arg.equals ("-c") || arg.equals ("-e")) {
                 if (iArg == maxArg)
                     bad_option(arg);
@@ -507,65 +496,8 @@ public class repl extends Procedure0or1 {
                 } catch (java.io.IOException ex) {
                     throw new Error(ex.toString());
                 }
-            } else if (arg.equals("--http-auto-handler")) {
-                if (iArg + 1 >= maxArg)
-                    bad_option (arg);
-                /* #ifdef use:com.sun.net.httpserver */
-                String uriRoot = args[iArg++];
-                String resourceRoot = args[iArg++];
-                try {
-                    gnu.kawa.servlet.KawaHttpHandler.addAutoHandler(uriRoot, resourceRoot);
-                } catch (java.io.IOException ex) {
-                    throw new RuntimeException(ex);
-                } catch (NoClassDefFoundError ex) {
-                    System.err.println("kawa: HttpServer classes not found");
-                    System.exit(-1);
-                }
-                /* #else */
-                // System.err.println("kawa: HttpServer classes not found");
-                // System.exit(-1);
-                /* #endif */
-            } else if (arg.equals("--http-start")) {
-                if (iArg >= maxArg)
-                    bad_option("missing httpd port argument");
-                /* #ifdef use:com.sun.net.httpserver */
-                String portArg = args[iArg++];
-                int port;
-                try {
-                    port = Integer.parseInt(portArg);
-                } catch (NumberFormatException ex) {
-                    bad_option("malformed server port#");
-                    port = -1; // never seen.
-                }
-                try {
-                    gnu.kawa.servlet.KawaHttpHandler
-                        .startServer(port, System.err);
-                    /* #ifdef JAVA6 */
-                    Console console;
-                    if (CheckConsole.haveConsole()
-                        && (console = System.console()) != null) {
-                        if (console.readLine() != null) {
-                            System.err.println("kawa: HttpServer shutting down");
-                            System.exit(0);
-                        }
-                    }
-                    /* #endif */
-                } catch (NoClassDefFoundError ex) {
-                    System.err.println("kawa: HttpServer classes not found");
-                    System.exit(-1);
-                } catch (IOException ex) {
-                    throw new RuntimeException(ex);
-                }
-                something_done = true;
-                /* #else */
-                // System.err.println("kawa: HttpServer classes not found");
-                // System.exit(-1);
-                /* #endif */
             } else if (arg.equals("--applet")) {
                 defaultParseOptions |= Language.PARSE_FOR_APPLET;
-            } else if (arg.equals("--servlet")) {
-                defaultParseOptions |= Language.PARSE_FOR_SERVLET;
-                HttpRequestContext.importServletDefinitions = 2;
             } else if (arg.startsWith("--browse-manual")) {
                 String rest = arg.substring(15);
                 if (rest.length() > 0 && rest.charAt(0) == '=')
@@ -938,60 +870,13 @@ public class repl extends Procedure0or1 {
             File manualFile = new File(kawaHome+"/doc/kawa-manual.epub");
             if (! manualFile.exists())
                 return manualFile+" does not exist";
-            if (browserCommand == null || browserCommand.length() == 0) {
-                try {
-                    Class.forName("gnu.kawa.javafx.KawaJavafxApplication");
-                    browserCommand = "javafx";
-                } catch (Throwable ex1) {
-                    try {
-                        Class.forName("gnu.kawa.servlet.KawaHttpHandler");
-                        browserCommand = "browser";
-                    } catch (Throwable ex2) {
-                        return "don't know how to display manual (neither JavaFX or HttpServer classes found)";
-                    }
-                }
-            }
-            if (browserCommand.equals("javafx")) {
-                // FIXME ignores 'path' argument
-                String filename = kawaHome+"/doc/browse-kawa-manual";
-                setLanguage("scheme");
-                Shell.runFileOrClass(filename, false, 0);
-                return null;
-            }
-            /* #ifdef use:com.sun.net.httpserver */
-            String defaultUrl = "index.xhtml";
-            String pathPrefix = "jar:file:" + manualFile + "!/OEBPS";
-            /* If manual generated using makeinfo --epub, then:
-             * String pathPrefix = "jar:file:" + manualFile + "!/EPUB/xhtml";*/
-            gnu.kawa.servlet.KawaHttpHandler.addStaticFileHandler("/kawa-manual/",
-                                                                  pathPrefix, defaultUrl, true);
-            int htport = 0;
-            com.sun.net.httpserver.HttpServer httpHandler =
-                gnu.kawa.servlet.KawaHttpHandler.startServer(htport, System.err);
-            htport = httpHandler.getAddress().getPort();
-            if (path == null || path.length() == 0)
-                path = defaultUrl;
-            String webUrl = "http://127.0.0.1:"+htport+"/kawa-manual/" + path;
-            if (browserCommand.equals("google-chrome"))
-                browserCommand = "google-chrome --app=%U";
-            if (browserCommand.equals("browser")) {
-                if (! Desktop.isDesktopSupported())
-                    return "using default desktop browser not supported";
-                Desktop.getDesktop().browse(new URI(webUrl));
-                return null;
-            } else {
-                if (browserCommand.indexOf('%') < 0)
-                    browserCommand = browserCommand  + " %U";
-                try {
-                    Runtime.getRuntime().exec(browserCommand.replace("%U", webUrl));
-                } catch (Throwable ex) {
-                    return "cannot read manual (using command: "+browserCommand+")";
-                }
-                return null;
-            }
-            /* #else */
-            // return "cannot read manual using builin http server";
-            /* #endif */
+            // The JavaFX and built-in HttpServer viewers are not part of this
+            // build, so there is nothing left to auto-detect here.  The file
+            // exists check above still gives a useful diagnostic.
+            if (browserCommand == null || browserCommand.length() == 0)
+                return "cannot read manual: no viewer (JavaFX/HttpServer support removed)";
+            return "cannot read manual: viewer \"" + browserCommand
+                + "\" is not supported (JavaFX/HttpServer support removed)";
         } catch (Throwable ex) {
             return "caught exception "+ex.toString();
         }

@@ -17,16 +17,12 @@ import gnu.kawa.functions.CompileNamedPart;
 import gnu.kawa.functions.MakeSplice;
 import gnu.kawa.functions.MultiplyOp;
 import gnu.kawa.functions.Expt;
-import gnu.kawa.xml.XmlNamespace;
 import gnu.math.DFloNum;
 import gnu.math.IntNum;
 import gnu.math.Unit;
 import gnu.text.Char;
 import gnu.text.SourceLocator;
 import gnu.text.StandardNamedChars;
-/* #ifdef enable:XML */
-import gnu.xml.NamespaceBinding;
-/* #endif */
 import kawa.standard.Scheme;
 import kawa.standard.require.DeclSetMapper;
 
@@ -71,10 +67,6 @@ public class Translator extends Compilation
   public Object pendingForm;
 
   public LambdaExp curMethodLambda;
-
-  /* #ifdef enable:XML */
-  public NamespaceBinding xmlElementNamespaces = NamespaceBinding.predefinedXML;
-  /* #endif */
 
   public static final Declaration getNamedPartDecl;
   static {
@@ -1070,8 +1062,6 @@ public class Translator extends Compilation
         String name = symbol.toString();
         int len = name.length();
 
-        if (namespace instanceof XmlNamespace)
-            return makeQuoteExp(((XmlNamespace) namespace).get(local));
         String namespaceName = namespace.getName();
         if (namespaceName == LispLanguage.unitNamespace.getName()) {
             Object val = Unit.lookup(local);

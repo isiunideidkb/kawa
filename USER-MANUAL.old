@@ -1,0 +1,435 @@
+KAWA (SCHEME-ONLY) -- USER MANUAL
+=================================
+
+A trimmed Kawa: Scheme on the JVM, with the reader, translator,
+compiler, run-time and the Scheme libraries.  Everything else that
+upstream Kawa shipped (XQuery, XML, Common Lisp, ECMAScript, JEmacs,
+BRL, servlets, Android, JavaFX, Swing/SWT front ends, the test suite)
+has been removed.
+
+This manual tells you how to build it, how to run it, and what you can
+and cannot do with it.
+
+
+1. WHAT YOU NEED
+================
+
+  * A JDK, 8 or newer.  JDK 21 is what the current tree was built with.
+  * Ant 1.6.3 or newer, for build.xml.
+  * No third-party jars.  This tree has no org.jline and no
+    org.eclipse.lsp4j dependency; that is deliberate.
+
+Directory layout after unpacking:
+
+  build.xml            the Ant build
+  build.properties     local overrides (all optional, commented out)
+  bin/kawa.sh.in       launcher template, expanded by the build
+  bin/kawa.bat.in      ditto for Windows
+  gnu/                 the reusable "library layer" (see INTERNAL-MANUAL)
+  kawa/                the Scheme application layer
+  CHANGELOG            what was removed/changed and why
+  INTERNAL-MANUAL      architecture and source map
+  USER-MANUAL          this file
+  TODO.old             upstream wish list, frozen (historical)
+  NEWS.old             one-line upstream news pointer, historical
+  ANNOUNCE.old         Kawa 1.6.1 announcement, historical
+  INSTALL.old          pre-trim install note, superseded by section 2
+
+
+1.1 Current documents versus .old files
+---------------------------------------
+
+Four top-level documents were renamed with a .old suffix when they
+stopped describing this tree.  The suffix is a statement, not a
+version number: a .old file is kept because it is part of the
+provenance, not because it is a task list or an instruction.
+
+  CHANGELOG        current.  Deletions, patches, build changes.
+  USER-MANUAL      current.  This file.
+  INTERNAL-MANUAL  current.  Architecture and source map.
+  README.md        current.  Short orientation and build commands.
+
+  TODO.old         frozen.  Upstream wish list, mostly about removed
+                   subsystems.  The few items that still apply are
+                   restated in INTERNAL-MANUAL 17.2; do not edit this
+                   file to plan work.
+  NEWS.old         frozen.  One line pointing at the upstream web news
+                   page, which does not describe this tree.
+  ANNOUNCE.old     frozen.  The Kawa 1.6.1 announcement, with URLs
+                   (cygnus.com, ftp) that no longer resolve.
+  INSTALL.old      frozen.  Points at doc/kawa.texi and the online
+                   installation chapter, both removed with doc/.  Use
+                   section 2 of this manual instead.
+
+ChangeLog.old and ChangeLog.old.invoke are the same idea applied to
+history: the entries are real, but they describe files and packages
+that are no longer here.  In a conflict, the current four documents
+win.
+
+2. BUILD
+========
+
+From the top of the tree:
+
+    ant
+
+That runs, in order: build-tools (compile PreProcess and the Ant
+tasks), build-settings, the Java version probe, preprocess (generate
+kawa/Version.java), generate-simplevector-files (FVector and friends
+from PrimVector.template), java-classes, the three kawac groups,
+jar, kawa.sh, kawa.bat.
+
+Useful variants:
+
+    ant jar                 only rebuild lib/kawa.jar
+    ant clean               remove classes, jar, tools/, META-INF
+    ant -Djavac.source=11 -Djavac.target=11
+                            build for Java 11 bytecode instead of 8
+    ant -Dbuild.dir=/tmp/kb build out of tree (then the jar is in
+                            /tmp/kb/lib/kawa.jar)
+
+Output: lib/kawa.jar, plus bin/kawa.sh (chmod +x done by the build).
+
+You will see warnings about -source 8 without a bootclasspath, and
+[removal] warnings for Object.finalize(), ThreadDeath and Thread.stop().
+They are expected and not fatal; the code dates from before those
+APIs were deprecated and removing them would change behaviour.
+
+
+3. RUNNING
+==========
+
+Three equivalent spellings:
+
+    java -cp lib/kawa.jar kawa.repl
+    java -jar lib/kawa.jar
+    ./bin/kawa.sh
+
+The last one is generated; it expects the jar next to it, or a
+KAWAJAR/CLASSPATH setting (see the comments at the top of bin/kawa.sh.in).
+
+Options (from kawa.repl, same as upstream minus the web ones):
+
+    -e <expr>          evaluate the expression and print the result
+    -c <expr>          like -e, but run ~/.kawarc.scm first
+    -f <file>          interpret a source file, then exit
+    -s, --             read commands interactively (REPL)
+    -w                 try to open a GUI window (see LIMITATIONS; the
+                       GUI classes are not in this tree any more)
+    -C <file> ...      compile source files to .class files
+    -d <dir>           where to put the .class files (-C)
+    -P <prefix>        prefix for generated class names (-C)
+    --server <port>    telnet-style REPL server
+    --connect <port>   connect to such a server
+    --output-format <f>  default printer: scheme, readable, ...
+    --<language>       scheme (default), r5rs, r6rs, r7rs
+    --help  --version  --author
+    --debug-print-expr --debug-print-final-expr
+    --debug-dump-zip   dump compiled interactive forms to a zip
+
+There is no --http-start, no --http-auto-handler, no --langserver,
+no --swing and no --javafx in this build; those options were removed
+together with their subsystems.
+
+
+4. FIRST STEPS IN THE REPL
+==========================
+
+    $ java -cp lib/kawa.jar kawa.repl
+    #|kawa:1|# (+ 1 2)
+    3
+    #|kawa:2|# (define (fact n)
+                 (if (= n 0) 1 (* n (fact (- n 1))))
+    #|kawa:3|# (fact 10)
+    3628800
+    #|kawa:4|# (string-append "ka" "wa")
+    "kawa"
+    #|kawa:5|# (exit)
+
+The prompt shows the input port name and a counter.  Errors go to
+stderr with file:line:column, and the REPL keeps going.
+
+Non-interactive one-liners:
+
+    java -cp lib/kawa.jar kawa.repl -e '(display (+ 1 2))' -e '(newline)'
+
+Note that -e evaluates each expression and prints its value; a
+(display ...) inside it still writes to stdout.
+
+
+5. COMPILING A PROGRAM
+======================
+
+Given hello.scm:
+
+    (define (hello name)
+      (string-append "hello, " name))
+    (display (hello "world"))
+    (newline)
+
+compile it:
+
+    java -cp lib/kawa.jar kawa.repl -C hello.scm
+    # writes hello.class (and possibly more classes) in the current dir
+    java -cp .:lib/kawa.jar hello
+
+Compilation options must come before -C.  Use -d to redirect the
+output and -P to change the generated class prefix:
+
+    java -cp lib/kawa.jar kawa.repl -d classes -P my. hello.scm
+
+Kawa compiles a whole source file into one class per module, plus
+inner classes for lambdas that need them.  A Scheme file is a
+"module"; the module can be static or not, see the module forms below.
+
+
+6. LIBRARIES
+============
+
+Two layers ship as .scm and are compiled by the build into the jar:
+
+  kawa/lib/*.scm          the main Scheme library
+      prim_imports, std_syntax, syntax, lists, numbers, strings,
+      characters, vectors, bytevectors, arrays, ports, files, misc,
+      system, parameters, parameterize, reflection, exceptions,
+      DefineRecordType, trace, enums, strings_ext
+      plus subdirectories:
+        kawa/     base, hashtable, regex, pprint, arglist, istrings,
+                  mstrings, string-cursors, process-keywords,
+                  quaternions, rotations, reflect, null-5, expressions
+        scheme/   the R7RS library: base, case-lambda, char, complex,
+                  cxr, eval, file, inexact, lazy, load, process-context,
+                  read, repl, time, write, r5rs
+        rnrs/     lists, hashtables, sorting, programs, unicode,
+                  arithmetic/bitwise
+        srfi/     8, 26, 95, 197, 253
+
+  gnu/kawa/slib/*.scm     SLIB-compatible layer
+      srfi1, srfi2, srfi13, srfi14, srfi34, srfi37, srfi60, srfi69,
+      Streams (four files), genwrite, pp, ppfile, printf, pregexp,
+      readtable, syntaxutils, testing, conditions
+
+Importing them works as in any Kawa:
+
+    (import (scheme base))        ; R7RS base library
+    (import (kawa base))          ; the big Kawa library
+    (import (srfi 1))             ; list library
+    (require <kawa.lib.srfi1>)    ; the old, module-name form
+
+Use (scheme base) for portable code, (kawa base) for the Kawa extras
+(define-record-type helpers, regex, formatting, and so on).
+
+
+7. MODULES, REQUIRE, IMPORT
+===========================
+
+A file is a module.  Two idioms:
+
+    (module-name (my utils))      ; old style, still supported
+    (module-static #t)
+
+    (define (twice x) (* 2 x))
+
+or the R7RS style:
+
+    (define-library (my utils)
+      (export twice)
+      (import (scheme base))
+      (begin
+        (define (twice x) (* 2 x))))
+
+Then (import (my utils)) elsewhere, or (require <my.utils>) in the
+older form.  module-static #t makes the module's definitions static
+fields and methods, which is what you want for a program that is
+compiled ahead of time; module-static-run is what kawac uses for
+the shipped libraries.
+
+
+8. JAVA INTEROP (short version)
+================================
+
+    (define-alias ArrayList java.util.ArrayList)
+    (define-alias Date      java.util.Date)
+
+    (define lst (ArrayList:new))
+    (invoke lst 'add "x")           ; or (lst:add "x")
+    (display (lst:size))
+
+    (define-alias System java.lang.System)
+    (System:currentTimeMillis)
+
+Type annotations use angle brackets:
+
+    (define (twice (n :: <int>)) :: <int> (* n 2))
+
+define-simple-class, define-class and object are all present (they
+live in kawa/standard and kawa/lib/DefineRecordType.scm).  This is
+plain JVM interop; nothing Scheme-specific was trimmed from it.
+
+
+9. LIMITATIONS OF THIS TREE
+============================
+
+Removed, and therefore absent from the language surface:
+
+  * XML literals and the whole XML data model:
+    $xml-element$, $xml-attribute$, $xml-comment$, $xml-CDATA$,
+    $xml-text$, $xml-processing-instruction$, $resolve-qname$,
+    make-element, make-attribute, attributes, children, html,
+    unescaped-data, *print-xml-indent*, define-xml-namespace.
+    A '<' in source is now an ordinary character, not a reader
+    dispatch; (require <gnu.kawa.xml...>) will fail.
+  * XQuery/Q2: no (: ... :) syntax, no --xquery.
+  * Common Lisp, ECMAScript, Emacs Lisp, BRL: no --commonlisp,
+    --elisp, --ecmascript, --brl, and Language.detect no longer
+    recognises their mode lines.
+  * GUI: -w fails; there is no Swing console, no DomTerm, no
+    JavaFX viewer.  --browse-manual reports that no viewer exists.
+  * Web: no servlet, no --http-start, no HTTP handler.
+  * Editor integration: no LSP server (--langserver is gone).
+  * Line editing: no JLine; the REPL uses plain stdin/stdout.
+    Arrow keys and history are whatever your terminal gives you.
+  * testsuite/ and doc/ were not shipped, so there is no `ant test`
+    and no local manual to browse.
+
+What still works and is unchanged: the reader, macros (define-syntax,
+syntax-rules, syntax-case), modules and import/require, the numeric
+tower (bignums, exact rationals, complex), tail calls, define-record-type,
+define-class, Java interop, ports and string ports, exceptions,
+pretty printing, the SLIB layer, telnet REPL, precompilation to classes.
+
+
+10. TROUBLESHOOTING
+===================
+
+"程序包 org.jline 不存在" / "程序包 org.eclipse.lsp4j 不存在"
+    You are building an older tree that still contains JLineInPort.java
+    or kawa/langserver.  Delete those files (and their includes in
+    build.xml); they are not part of this distribution.
+
+"不兼容的类型: String无法转换为int" at kawa/Version.java
+    preprocess.overwrite is false and a stale Version.java survived.  In
+    this tree it is true and the JAVA_SOURCE filter is present; check
+    that kawa/Version.java is being regenerated and contains "= 8;" not
+    "= \"JAVA_SOURCE\"".
+
+"找不到符号: 类 var"
+    javac is at -source 8 while a source file uses Java 10's var.  Either
+    build with -Djavac.source=11 -Djavac.target=11, or replace the var
+    with an explicit type.
+
+kawac: "exported but never defined"
+    A name in (export ...) lost its provider because a package was deleted.
+    Remove the name from the export list; do not add a dummy definition.
+
+kawac: "cannot convert literal (of type <null>) to Type ..."
+    A let-bound variable is inferred from one branch and assigned
+    something incompatible in another.  Restructure so the binding sees
+    only one type, as base-uri in kawa/lib/misc.scm does.
+
+kawa.repl: "cannot read manual ..."
+    Expected: the JavaFX and HttpServer viewers were removed with their
+    packages.
+
+
+11. ROBUSTNESS: WHAT THIS TREE PROMISES
+=======================================
+
+The trim removed features; the second pass tried to remove surprises
+as well.  These are the defensive behaviours you can rely on, and the
+ones you cannot.
+
+11.1 Starting up in a hostile environment
+-----------------------------------------
+
+  * If the JVM has no "user.dir" property, the initial Path is ".".
+    gnu.kawa.io.Path.userDirPath used to call FilePath.valueOf(null),
+    which failed with a NullPointerException during class
+    initialisation -- before main() could print anything.
+  * If there is no "user.home", kawa.repl still starts; it simply does
+    not look for ~/.kawarc.scm and binds home-directory to #f.
+  * If "os.name" or "os.arch" is missing, (features) contains no
+    linux/windows/macosx and no x86-64/i386 feature, but cond-expand
+    still works.  Both lookups now use the two-argument getProperty
+    with "" as default.
+
+11.2 Printing never dies on a bad parameter
+-------------------------------------------
+
+*print-right-margin* and *print-miser-width* are user-settable
+parameters, so their values are arbitrary Scheme objects.  PrettyWriter
+used to call Integer.parseInt on whatever was there; a value like #f
+or 'wide aborted the whole print operation with a
+NumberFormatException.  It now falls back to 80 and -1 respectively.
+This matters for error messages: a bad parameter must not hide the
+error it was supposed to describe.
+
+11.3 Object names print correctly
+---------------------------------
+
+(mapping) Namespace.toString printed its prefix whenever the prefix
+was a non-null String, because it compared with != "" (reference
+comparison).  An empty prefix now means "no prefix".
+
+11.4 The build order is self-sufficient
+---------------------------------------
+
+"ant jar" now depends on "classes" and creates lib/ before packing.
+Before, a clean tree plus "ant jar" produced an empty or stale
+lib/kawa.jar, or failed with "file not found" because the lib
+directory itself was missing.  "ant" and "ant all" are unchanged.
+
+11.5 Failure is reported, not swallowed, at the edges
+-----------------------------------------------------
+
+  * A removed viewer (--browse-manual, -w) reports that no viewer
+    exists instead of failing with ClassNotFoundException.
+  * A removed language (--lang xquery) is rejected by name.
+  * Importing a removed module produces the normal Kawa
+    "unknown module" error; there is no stub package pretending to
+    exist.
+
+11.6 What is deliberately not fixed
+-----------------------------------
+
+These are known, documented limits rather than promises:
+
+  * Interrupts.  gnu.mapping.Promise.getValue and
+    gnu.kawa.io.QueueReader.read catch InterruptedException and then
+    wait again.  A thread blocked there cannot be cancelled by
+    interrupt; use a timeout at the call site instead.  Changing this
+    means deciding whether the operation is cancellable, which is an
+    API change, not a bug fix.
+  * Character I/O uses the JVM default charset unless you pass
+    --encoding or set the port encoding explicitly.  The build files
+    are UTF-8; your data files are whatever you say they are.
+  * Deep non-tail recursion still consumes JVM stack.  There is no
+    interpreter-side stack growth in this tree.
+  * Line editing is plain: JLine was removed with its dependency.
+    Arrow keys and history are provided by the terminal, not by Kawa.
+  * There is no automatic repair of a half-written .class or .jar.
+    "ant clean" then "ant" is the supported recovery.
+  * Numeric hash keys.  Complex, RatNum and Quaternion compare by
+    value but have no matching hashCode.  A Java HashMap keyed by
+    such numbers can miss an equal key; use a Scheme hashtable with
+    an explicit hash function instead.  This is recorded in
+    INTERNAL-MANUAL 17.3, item 5.
+
+11.7 Reading an error message
+-----------------------------
+
+Kawa reports errors as file:line: message, with the Scheme form when
+it has one.  A message that starts with "internal error" means the
+compiler caught an exception it did not expect; the Java stack trace
+follows.  That is the signal to send a report with the smallest input
+that reproduces it, not to patch the generated code.
+
+12. WHERE TO GO NEXT
+====================
+
+  INTERNAL-MANUAL   the same tree from the inside: packages, phases,
+                    module system, run-time model, and where to add a
+                    primitive or a syntax form.
+  CHANGELOG         every deletion and every patch, with the reason.
+
+-- end of USER-MANUAL --

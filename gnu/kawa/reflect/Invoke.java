@@ -141,7 +141,7 @@ public class Invoke extends Procedure
             if (imptype instanceof ClassType
                 && ((ClassType) imptype).implementsInterface(Compilation.typeList)) {
                 java.util.List list = (java.util.List) ((ClassType) imptype).getReflectClass().newInstance();
-                var args = ArgListVector.drop(ctx, 1);
+                ArgListVector args = ArgListVector.drop(ctx, 1);
                 int nlargs = args.numArguments();
                 for (int i = 0; i < nlargs; i++) {
                     list.add(args.getArgAsObject(i));

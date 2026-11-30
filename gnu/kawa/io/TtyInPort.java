@@ -305,18 +305,8 @@ public class TtyInPort extends InPort
   }
 
     public static TtyInPort make(InputStream in, Path name, OutPort tie) {
-        if (CheckConsole.useJLine() >= 0) {
-            try {
-                return (TtyInPort)
-                    Class.forName("gnu.kawa.io.JLineInPort")
-                    .getConstructor(java.io.InputStream.class,
-                                    gnu.kawa.io.Path.class,
-                                    gnu.kawa.io.OutPort.class)
-                    .newInstance(in, name, tie);
-            } catch (Throwable ex) {
-                //ex.printStackTrace();
-            }
-        }
+        // JLine based line editing was removed together with its third-party
+        // dependency, so the plain (java.io based) character port is always used.
         return new TtyInPort(in, name, tie);
     }
     public boolean isJLine() { return false; }

@@ -415,7 +415,6 @@ public class Compilation implements SourceLocator
   public static ClassType typeModuleBody
     = ClassType.make("gnu.expr.ModuleBody");
   public static ClassType typeApplet = ClassType.make("java.applet.Applet");
-  public static ClassType typeServlet = ClassType.make("gnu.kawa.servlet.KawaServlet");
 
   /* Classes, fields, and methods used wgen usingCPStyle". */
   public static ClassType typeCallContext
@@ -1029,8 +1028,6 @@ public class Compilation implements SourceLocator
       {
         if (generatingApplet())
 	  sup = typeApplet;
-	else if (generatingServlet())
-	  sup = typeServlet;
         else if (module.getFlag(ModuleExp.USE_DEFINED_CLASS))
           sup = Type.objectType;
 	else

@@ -105,8 +105,8 @@ public class ArgListImpl implements ArgList, ArgListBuilder {
 
     public Object popLast() {
         if (count == 0
-            || (numKeywords > 0 && firstKeyword+numKeywords >= count))
-            ; // ERROR FIXME
+            || (numKeywords > 0 && firstKeyword + numKeywords >= count))
+            throw new IndexOutOfBoundsException("popLast: no positional argument left");
         return values[--count];
     }
 

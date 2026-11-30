@@ -12,7 +12,7 @@
  define-private-namespace define-rewrite-syntax
  define-syntax define-constant define-early-constant
  define-private define-simple-class define-variable
- define-xml-namespace dynamic
+ dynamic
  div div0
  eq? equal? eqv? even? expt
  f32vector f64vector
@@ -93,8 +93,7 @@
 (import (only gnu.kawa.lispexpr.BracketApply (instance $bracket-apply$)))
 (import (only gnu.kawa.lispexpr.DefineNamespace
               (define_namespace define-namespace)
-              (define_private_namespace define-private-namespace)
-              (define_xml_namespace define-xml-namespace)))
+              (define_private_namespace define-private-namespace)))
 (import (only gnu.kawa.lispexpr.LangObjType
               (listType list) (stringType string) (vectorType vector)
               (bitvectorType bitvector) (c16vectorType c16vector)

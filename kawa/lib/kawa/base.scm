@@ -22,19 +22,17 @@
         $construct$ $construct$:cmd $construct$:sh
         $construct$:PD $construct$:|<| $construct$:|>| $construct$:|>>|
         $construct$:|`|
-        $entity$ $format$ $resolve-qname$
+        $entity$ $format$
         $string$ $string-with-default-format$ $sprintf$
-        $xml-attribute$ $xml-comment$ $xml-CDATA$ $xml-element$
-        $xml-processing-instruction$ $xml-text$
         *print-base* *print-circle* *print-miser-width*
-        *print-right-margin* *print-radix* *print-xml-indent*
+        *print-right-margin* *print-radix*
         absolute-path? annotation arglist argvector
         array array? array-rank array-shape array-size array-start array-end
         ->shape array-fill! array-copy! array-index-ref array-index-share
         array-transform array-reshape array-flatten array->vector
         index-array build-array format-array shape share-array
         arithmetic-shift ash
-        array array-ref array-set! as attributes
+        array array-ref array-set! as
         begin-for-syntax
         bit-extract bitvector bitwise-not
         bitwise-and bitwise-ior bitwise-xor bitwise-if
@@ -49,7 +47,7 @@
         c16vector call-with-input-string call-with-output-string catch
         char-general-category char-title-case? char-titlecase
         copy-file create-directory
-        class-methods children command-line-arguments command-parse
+        class-methods command-line-arguments command-parse
         compile-file constant-fold constant-vector cut cute current-path
         datum->syntax datum->syntax-object default-prompter
         define-alias define-autoload define-autoloads-from-file
@@ -59,7 +57,7 @@
         define-private define-private-alias define-private-namespace
         define-procedure define-record-type define-rewrite-syntax
         define-variable define-simple-class define-simple-constructor
-        define-syntax-case define-unit define-xml-namespace
+        define-syntax-case define-unit
         defmacro disassemble
         div div0 mod mod0 div-and-mod div0-and-mod0
         duration dynamic
@@ -82,7 +80,6 @@
         format
         generate-temporaries gentemp
         get-environment-variable get-environment-variables
-        html
         input-port-column-number input-port-line-number
         input-port-prompter input-port-read-state
         instance? integer-length
@@ -94,7 +91,7 @@
         list->f32vector list->f64vector
         list->s8vector list->s16vector list->s32vector list->s64vector
         list->u8vector list->u16vector list->u32vector list->u64vector
-        make make-array make-attribute make-element make-procedure
+        make make-array make-procedure
         make-f32vector make-f64vector
         make-s8vector make-s16vector make-s32vector make-s64vector
         make-u8vector make-u16vector make-u32vector make-u64vector
@@ -182,7 +179,7 @@
         u64vector u64vector? u64vector-length
         u64vector-ref u64vector-set! u64vector->list
         utf16->string utf16be->string utf16le->string
-        unescaped-data unit untrace URI URI? values-append
+        unit untrace URI URI? values-append
         with-compile-options with-syntax xsubstring
         )
 (import (only kawa.istrings
@@ -284,23 +281,8 @@
    (only gnu.kawa.lispexpr.LispLanguage
          (unitNamespace unit) (entityNamespace $entity$)
          (constructNamespace $construct$))
-   (only gnu.kawa.lispexpr.MakeXmlElement (makeXml $xml-element$))
-   (only gnu.kawa.lispexpr.ResolveNamespace (resolveQName $resolve-qname$))
    (only gnu.kawa.reflect.MakeAnnotation (instance annotation))
    (only gnu.kawa.reflect.ClassMethods (classMethods class-methods))
-   (only gnu.kawa.xml.Attributes attributes)
-   (only gnu.kawa.xml.Children children)
-   (only gnu.kawa.xml.CommentConstructor (commentConstructor $xml-comment$))
-   (only gnu.kawa.xml.MakeAttribute
-         (makeAttributeS $xml-attribute$)
-         (makeAttributeS make-attribute))
-   (only gnu.kawa.xml.MakeCDATA (makeCDATA $xml-CDATA$))
-   (only gnu.kawa.xml.MakeElement (makeElementS make-element))
-   (only gnu.kawa.xml.MakeProcInst (makeProcInst $xml-processing-instruction$))
-   (only gnu.kawa.xml.MakeText (makeText $xml-text$))
-   (only gnu.kawa.xml.MakeUnescapedData (unescapedData unescaped-data))
-   (only gnu.kawa.xml.XmlNamespace (HTML html))
-   (only gnu.xml.XMLPrinter (indentLoc *print-xml-indent*))
    (only gnu.kawa.io.OutPort (charEncoding port-char-encoding))
    (only (kawa lib thread)
 	 future sleep runnable)
@@ -315,9 +297,3 @@
 (define-alias input-prompt2 gnu.kawa.io.CheckConsole:prompt2)
 (define-alias default-prompter kawa.Shell:defaultPrompter)
 
-(cond-expand (class-exists:kawa.DomTermBackend
-              (import kawa.lib.kawa.domterm)
-              (export domterm-load-stylesheet)))
-(cond-expand (class-exists:kawa.GuiConsole
-              (import kawa.lib.windows)
-              (export scheme-window)))

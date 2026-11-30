@@ -13,7 +13,6 @@ import gnu.kawa.io.CharArrayInPort;
 import gnu.kawa.io.InPort;
 import gnu.kawa.reflect.LazyType;
 import gnu.kawa.reflect.MultValuesType;
-import gnu.kawa.servlet.HttpRequestContext;
 
 public class Scheme extends LispLanguage {
     public static final int FOLLOW_R5RS = 5;
@@ -180,14 +179,6 @@ public class Scheme extends LispLanguage {
 
         kawaEnvironment.setLocked();
 
-        int withServlets = HttpRequestContext.importServletDefinitions;
-        if (withServlets > 0) {
-            try {
-                loadClass(withServlets > 1 ? "gnu.kawa.servlet.servlets"
-                          : "gnu.kawa.servlet.HTTP");
-            } catch (Exception ex) {
-            }
-        }
     }
 
   public Scheme ()

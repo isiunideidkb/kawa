@@ -68,9 +68,6 @@ public class ReaderDispatch extends ReadTableEntry
     tab.set('|', ReaderNestedComment.getLispInstance());
     tab.set('\'', new ReaderQuote(rtable.makeSymbol("function")));
     tab.set('(', new ReaderVector(')'));
-    /* #ifdef enable:XML */
-    tab.set('<', new ReaderXmlElement());
-    /* #endif */
     return tab;
   }
 

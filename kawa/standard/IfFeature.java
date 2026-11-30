@@ -148,7 +148,7 @@ public class IfFeature extends Syntax {
             addCoreFeature("little-endian");
 
         String osName =
-            System.getProperty("os.name").toLowerCase(Locale.ENGLISH);
+            System.getProperty("os.name", "").toLowerCase(Locale.ENGLISH);
         // FIXME check for cygwin, bsd
         if (osName.indexOf("linux") >= 0) {
             addCoreFeature("posix");
@@ -181,7 +181,7 @@ public class IfFeature extends Syntax {
         }
 
         String archName =
-            System.getProperty("os.arch").toLowerCase(Locale.ENGLISH);;
+            System.getProperty("os.arch", "").toLowerCase(Locale.ENGLISH);
         if (archName.indexOf("amd64") >= 0
             || archName.indexOf("x86_64") >= 0) {
             addCoreFeature("x86-64");

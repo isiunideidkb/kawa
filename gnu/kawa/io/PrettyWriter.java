@@ -1120,18 +1120,29 @@ public class PrettyWriter extends PrintConsumer
     if (queueSize == 0 && bufferFillPointer == 0)
       {
         Object llen = lineLengthLoc.get(null);
-        if (llen == null)
-          lineLength = 80;
-        else
-          lineLength = Integer.parseInt(llen.toString());
+        lineLength = 80;
+        if (llen != null) {
+          try {
+            lineLength = Integer.parseInt(llen.toString());
+          } catch (NumberFormatException ex) {
+            // *print-right-margin* is a user-settable parameter; a
+            // non-numeric value must not abort printing.
+            lineLength = 80;
+          }
+        }
 
         Object mwidth = miserWidthLoc.get(null);
         if (mwidth == null || mwidth == Boolean.FALSE
             // For Common Lisp nil.  Should we use Language.isTrue() FIXME.
             || mwidth == LList.Empty)
           miserWidth = -1;
-        else
-          miserWidth = Integer.parseInt(mwidth.toString());
+        else {
+          try {
+            miserWidth = Integer.parseInt(mwidth.toString());
+          } catch (NumberFormatException ex) {
+            miserWidth = -1;
+          }
+        }
 
         Object indent = indentLoc.get(null);
         // if (indent == null || indent ...

@@ -1,0 +1,270 @@
+KAWA (SCHEME-ONLY) -- TODO
+=========================
+
+Upstream's wish list, pruned to the parts that still apply to a
+Scheme-only tree.  The sections on JEmacs, BRL/KRL and the
+HTTP/SERVLETS stack were removed together with those subsystems.
+Any remaining mention of XQuery, XML, ELisp/Common Lisp, Swing, DomTerm
+or applets refers to code that is no longer in this tree -- treat it as
+historical, not as a task.
+
+Items that are specific to this trimmed tree (new, not upstream):
+
+* kawa.repl still advertises -w (GUI window) in printOptions, but the
+  GUI classes are gone.  Either drop the option text or make -w print
+  a clearer message.
+* startJfxConsole(), startGuiConsole("swing") and the "javafx" branch
+  of browseManual are dead reflection; they can only throw
+  ClassNotFoundException.  They are kept for diff size, not for use.
+* base-uri in kawa/lib/misc.scm answers only for the "no node" case;
+  a real implementation would need the KNode base-URI protocol back.
+* Language.detect still has the generic "kawa:LANG" escape hatch, but
+  the language table only holds scheme/r5rs/r6rs/r7rs.  A request for
+  any other language silently yields null.
+* Complex, RatNum and Quaternion inherit Numeric.equals (value
+  equality) but define no hashCode; two numerically equal instances
+  hash differently.  Java collections keyed by such numbers can miss.
+  Fixing it needs a hash consistent across the whole numeric tower,
+  not a per-class patch.
+* Promise.getValue and QueueReader.read swallow InterruptedException
+  and wait again, so a blocked thread cannot be cancelled by
+  interrupt.  This is a protocol decision, documented in
+  USER-MANUAL 11.6.
+
+A GRAB-BAG OF IDEAS AND THINGS TO DO, SOME QUITE OLD
+
+Consider using Unsafe.defineAnonymousClass
+
+Optimize splicing of methods calls.
+Remove createVarargsArrayIfNeeded logic from PrimProcedure.
+
+SRFI-46
+
+KawaScriptEngine should implement javax.script.Invocable
+
+Use Parboiled as parser library?  https://github.com/sirthias/parboiled/wiki
+
+Before Kawa 1.12:
+- Jemacs type ctrl-C --> TooLongAction
+- Evaluate reported JEmacs bugs.
+- Go through remaining "news" entries and update manual.
+- go through Evaluating-Scheme-expressions-from-Java.
+- gnu/bytecode:
+-- Document emitIf../emitThen else, at overview level.
+- Verify that Path is consistent with new javax.nio (JDR 203)
+  http://openjdk.java.net/projects/nio
+- internals: Update about procedures, inlining, tail-calls.
+
+OPTIMIZATIONS
+* optimize fluid-let and fluid references:
+  - in fluid-let call getLocation before calling setWithSave so we don't
+  have to call it again in setRestore.
+  - In local references inside a fluid-let use the location from above.
+* Optimize (make T) where T is a known non-simple class.
+  This should not need to use reflection.
+* optimize zero? etc
+* other support for other single-element struct types, including unsigned int
+* warning about String conversions
+(See email from helmut Eller 2009/09/26)
+* warning about non-tail-calls
+(See email from helmut Eller 2009/09/26)
+
+HIGH PRIORITY:
+* Allow co-variant return types.
+* compile-file doesn't display warnings
+* When deferring imports (require) the 'run' actions shouldn't be deferred. FIXME
+* Optimize and/or in the case of ConditionalTarget or <boolean> target.
+* properties of symbols
+* Compilation: not implemented mustConvert restarg
+* XQuery distinguish qexo: kawa: fn: default function namespaces.
+* XQuery: Implement/document external functions.
+* Name mangling, document library modules.
+* Output formatting of empty arrays? (make-array (shape 0 0 0 3))
+* Format filter chain API?
+
+Localization support: gettext - see doc-resource.patch
+
+Remove pretty-print implementation in slib.
+
+Optimize NumberCompare further.
+
+Optimize to avoid creating frame classes:
+If a local variable is captured, and all functions intermediate between
+the capture site and the definition are call-only functions, and the
+local variable is never written (except before all calls to these
+intermediate functions), then add the variable as an extra implicit
+parameter to thse intermediate functions, instead of storing the
+variable in a frame.
+
+Should inline when accessing a final static field (using static-field),
+for int (or shorter) types - but only for "compile-time constants".
+(Needs checking .class file that field is given ConstantValue.)
+
+Starting (emacs) has wrong keybindings unless --elisp is specified.
+
+Move kawa.lang.Lambda to gnu.kawa.lispexpr.Lambda.  Merge with Elisp version.
+Remove Scheme.getTypeValue.
+
+(define plus +) ... (plus ...) should not inline call to +.
+
+Implement IntRange class.
+Use it to replace Char's hashtable.
+
+Modules:
+* Infer parameter and return types when defaulted and otherwise match
+method in explicit module-extends or module-interface.
+
+compile-file should generate .jar, not .zip.
+Should perhaps take multiple file names.
+Update manual to removing .zip references.
+
+Binding for imported unknown names (idN$NAME) should not be static!
+
+(this) needs to be more general/robust.
+Start by forcing it to make the generated method non-static.
+What about 'super' ?
+
+Re-store code to check argument count when applyN is involved.
+(in Compilation and maybe ApplyExp).
+
+BindingInitializer.emit: global Environment should be cached
+
+TO BE DONE FOR 2.0:
+
+'object': being able to pass constructor arguments. eg., to simulate:
+   new javax.swing.JDialog(myFrame) {  public void foo() {} };
+Perhaps:  (object ((<javax.swing.JDialog> myFrame)) ...)
+
+Generate better code for `(and test1 test2 test3)'.
+[See maybe-report-section in testing.scm]
+
+Module compilation:
+* Allocated selector indexes "densely" within each applyX method
+of a ModuleBody, so tableswitch gets used, rather than lookupswitch.
+
+define-syntax and friends are not properly hygienic when checking
+literals:  symbols listed among the literals lists are matched as
+raw symbols, rather that checking that the symbol has the same
+binding, if any, as at the defining site.
+
+Complain if syntax or macro is used in other than function-call position.
+
+Let LineBufferedReader pos, limit, buffer be private,
+but provide methods to get/set them.
+
+exact->inexact only implemented for RealNums, not other Complex.
+
+Fix scheme-window so #!eof closes window.
+
+Combine primitive field with record facility and define-class.
+
+Provide getopt-long (Guile, check scsh).
+
+Implement full call-cc by re-writing.
+This would be slower, so should be optional, probably not the default.
+
+Implement a pretty-printing AWT container.
+
+Complete R4RS procedures.
+  trig functions for complex numbers
+
+Complete R5RS number syntax.
+
+Implement system open-input-pipe open-output-pipe close-pipe.
+
+Add a way to specify a load-path (or maybe just use CLASSPATH?).
+First seach for loaded files in directory where current file was found.
+
+OTHER:
+
+Provide a way to compile a Scheme program into an Applet class (with
+init/start/stor/pain/etc methods).  Also provide a stripped down
+"kawa-run.zip", without eval, load, or compiler.
+
+Update to match kawa-tour:
+  Vector -> FVector
+  SyntaxRule.match should use Pattern.
+
+Should SyntaxRule inherit from Pattern?
+
+Move readSchemeObject readSchemeNumber etc from InPort
+to new class(es) Parser:
+	class Parser;
+	class SchemeReader extends Parser;  // Provides read
+	class SchemeParser extends SchemeReader;  // Provides read+rewrite
+Move Interpreter.syntaxError to Parser.
+Treat ReadError as SyntaxError.
+Support warning, error, fatal.
+Parser accumulates list of syntax errors.
+When done, if errors or warnings, throw SyntaxErrors.
+Printing SyntaxError prints error log.
+
+Make closure representation consistent with inner classes wrt
+use of Attributes (for possible improved debugging).
+
+Optionally issue a warning if a symbol is rebound.
+
+Inline calls to simple methods, especially builtins.
+Ties in with module specifications (to determine which bindings are builtin).
+
+Quantities:
+Arithmetic involving Units should return Units.
+Printing a Unit should return something readable, maybe:
+  (quantity->unit 1cm) -> "1cm". while 1cm -> "1.0cm".
+
+EVENT CALLBACKS - Proposed design
+
+Syntax:  (listener (EXTRA-INTERFACE ...)
+           ((METHOD-NAME+ [EVENT-TYPE])+ ARG ACTIONS ...) ...)
+
+Example:  (invoke component 'addMouseListener
+	    (listener ((mousePressed mouseReleases) evt
+              (display (list "mouse pressed or released:" evt))))
+
+This creates a new "listener" instance.  The instance has one
+method for each METHOD-NAME; the method takes a single argument
+of the specified EVENT-TYPE.  The EVENT-TYPE can be left out
+in the case of standard java METHOD-NAMES;  for example
+if the METHOD-NAME is mousePressed, the implied EVENT-TYPE
+is <java.awt.event.MouseEvent>.  When the method is executed,
+the actual Event is bound to ARG, and the ACTIONS executed.
+(The type is ARG is the least common super-type of all
+the explicit or implicit EVENT-TYPES for corresponding METHOD-NAMES.)
+The allocated listener instance implements all the interfaces
+listed in the EXTRA-INTERFACE list;  if addition, if an EVENT-TYPE
+was implied, the corresponding Listener interface is also implied.
+(For example a METHOD-NAME of mousePressed implies an EVENT-TYPE
+of <java.awt.event.MouseEvent>, and hence an interface of
+<java.awt.event.MouseListener>.)
+New syntax:
+(listener [(EXTRA-INTERFACE ...)]
+  ((METHOD-NAME ... EVENT-ARG-NAME [:: EVENT-TYPE]) ...))
+
+Listeners on JComponent etc:
+(javax.swing.JButton text: "Click Me" item-state-changed: (lambda (e) ...))
+It KEYWORD does not match a setter:
+Make list of all 1-argument methods that match addXxxListener.
+Look at parameter type - assume an interface type Yyy or abstract class.
+See if there is a method named KEYWORD (after mangling) in type Yyy.
+If so add to "handler list".
+If "handler list" is non-empty, create an anonymous "handler" class.
+(If any Yyy is an abstract class, create separate handler classes for each.)
+Handler class implements all the Yyy interfaces.
+Add methods for each argument.  Add any other void non-implemented methods.
+For example:
+  (object (ItemListener)
+    ((itemStateChange $e::ItemEvent) ((lambda (e) ...) $e)))
+Then: call addItemListener.
+Issue: (set! foo:item-state-changed (lambda (e) ...new handler...))
+In that case we want to remove old handler before adding new one.
+Can use getItemListeners followed by removedItemListener.
+Problem is that this may remove other unrelated handlers,
+unless we have one handler only for each method.
+Or have the handler have a set of settable slots.
+
+SYMBOLS
+If we have pre-process environments, (define exit ...) should only re-define
+exit in the current environment, not all.
+
+BENCHMARKS
+http://www.ccs.neu.edu/home/will/Twobit/kvwbenchmarks.html

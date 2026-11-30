@@ -37,8 +37,6 @@ public class Shell
   private static Class[] noClasses = { };
   private static  Class[] boolClasses = { Boolean.TYPE };
   private static  Class[] lispPushClasses = { OutPort.class, Character.TYPE, Boolean.TYPE };
-  private static  Class[] xmlPrinterClasses = {Consumer.class, Object.class };
-  private static  Class[] httpPrinterClasses = {OutPort.class };
   private static Object consumerArg = "(consumer)";
 
   /** A table of names of known output formats.
@@ -74,18 +72,6 @@ public class Shell
       { "readable-commonlisp", "gnu.kawa.functions.DisplayFormat",
 	"getCommonLispFormat", boolClasses,
 	Boolean.TRUE },
-        { "xml", "gnu.xml.XMLPrinter",
-          "make", xmlPrinterClasses,
-          consumerArg, null },
-        { "html", "gnu.xml.XMLPrinter",
-          "make", xmlPrinterClasses,
-          consumerArg, "html" },
-        { "xhtml", "gnu.xml.XMLPrinter",
-          "make", xmlPrinterClasses,
-          consumerArg, "xhtml" },
-        { "cgi", "gnu.kawa.xml.HttpPrinter",
-          "make", httpPrinterClasses,
-          consumerArg },
         { "ignore", "gnu.lists.VoidConsumer",
           "make", new Class[] { Consumer.class },
           consumerArg },

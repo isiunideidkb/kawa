@@ -10,27 +10,14 @@ import gnu.math.UnsignedPrim;
 import java.io.*;
 import gnu.text.Char;
 import gnu.expr.Keyword;
-/* #ifdef enable:XML */
-import gnu.kawa.xml.KNode;
-import gnu.xml.XMLPrinter;
-/* #endif */
 import gnu.kawa.format.AbstractFormat;
 import gnu.kawa.format.GenericFormat;
 import gnu.kawa.format.GenericFormat.TryFormatResult;
 import gnu.kawa.io.CheckConsole;
 import gnu.kawa.io.OutPort;
 import gnu.kawa.io.PrettyWriter;
-import gnu.kawa.xml.XmlNamespace;
 import gnu.kawa.lispexpr.LispLanguage;
 import gnu.kawa.format.Printable;
-/* #ifdef use:java.awt */
-import gnu.kawa.models.DrawImage;
-import gnu.kawa.models.DrawShape;
-import gnu.kawa.models.Picture;
-import java.awt.Shape;
-import java.awt.image.BufferedImage;
-import gnu.kawa.models.SVGUtils;
-/* #endif */
 import java.util.List;
 /* #ifdef use:java.util.regex */
 import java.util.regex.*;
@@ -72,15 +59,8 @@ public class DisplayFormat extends GenericFormat
         // java.lang.CharSequence
         standardFormat.add(thisCls, "writeCharSeq");
         // gnu.kawa.xml.KNode
-        /* #ifdef enable:XML */
-        standardFormat.add(thisCls, "writeKNode");
-        /* #endif */
         // RatNum, UnsignedPrim, Long, Integer, Short, Byte, BigInteger
         standardFormat.add(thisCls, "writeRational");
-        // Picture, Shape, or BufferedImage
-        /* #ifdef use:java.awt */
-        standardFormat.add(thisCls, "writePicture");
-        /* #endif */
         // java.lang.Enum
         standardFormat.add(thisCls, "writeEnum");
         // Java native arrays
@@ -517,7 +497,6 @@ public class DisplayFormat extends GenericFormat
         boolean space = false;
         boolean skip = false;
         if (out instanceof PrintConsumer
-            && ! (obj instanceof gnu.kawa.xml.UntypedAtomic)
             && ! (obj instanceof Values)
             && (getReadableOutput()
                 || ! (obj instanceof Char || obj instanceof Character
@@ -703,10 +682,7 @@ public class DisplayFormat extends GenericFormat
             return TryFormatResult.INVALID_CLASS;
         Symbol sym = (Symbol) value;
         Namespace ns = sym.getNamespace();
-        if (ns == XmlNamespace.HTML) {
-            out.write("html:");
-            out.write(sym.getLocalPart());
-        } else if (ns == LispLanguage.entityNamespace
+        if (ns == LispLanguage.entityNamespace
                    || ns == LispLanguage.constructNamespace) {
             out.write(ns.getPrefix());
             out.write(":");
@@ -804,41 +780,6 @@ public class DisplayFormat extends GenericFormat
         /* #endif */
         out.write(sym);
     }
-
-    /* #ifdef use:java.awt */
-    public static TryFormatResult writePicture(Object value,
-                                               AbstractFormat format, Consumer out)  {
-        Picture pic = DrawImage.toPictureOrNull(value);
-        if (pic == null)
-            return TryFormatResult.INVALID_CLASS;
-        if (format.getReadableOutput())
-            return TryFormatResult.INVALID;
-        if (! CheckConsole.forDomTerm(out))
-            return writeObjectDefault(value, format, out);
-        out.write("\033]72;"+SVGUtils.toSVG(pic)+"\007");
-        return TryFormatResult.HANDLED;
-    }
-    /* #endif */
-
-    /* #ifdef enable:XML */
-    public static TryFormatResult writeKNode(Object value,
-                                     AbstractFormat format, Consumer out) {
-        if (value instanceof KNode) {
-            boolean escapeForDomTerm = false;
-            if (format.getReadableOutput())
-                out.write("#");
-            else if (CheckConsole.forDomTerm(out)) {
-                out.write("\033]72;");
-                escapeForDomTerm = true;
-            }
-            XMLPrinter.make(out, "xhtml").writeObject(value);
-            if (escapeForDomTerm)
-                out.write("\007");
-            return TryFormatResult.HANDLED;
-        }
-        return TryFormatResult.INVALID_CLASS;
-    }
-    /* #endif */
 
     public static TryFormatResult writePromise(Object value,
                                        AbstractFormat format, Consumer out) {

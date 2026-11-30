@@ -4,25 +4,19 @@ import gnu.expr.*;
 import gnu.mapping.*;
 import gnu.lists.*;
 import gnu.bytecode.ClassType;
-import gnu.kawa.xml.XmlNamespace;
 
 public class DefineNamespace extends Syntax
 {
   private boolean makePrivate;
-  private boolean makeXML;
   
   public static final DefineNamespace define_namespace
     = new DefineNamespace();
   public static final DefineNamespace define_private_namespace
     = new DefineNamespace();
-  public static final DefineNamespace define_xml_namespace
-    = new DefineNamespace();
   static {
     define_namespace.setName("define-namespace");
     define_private_namespace.setName("define-private-namespace");
     define_private_namespace.makePrivate = true;
-    define_xml_namespace.setName("define-xml-namespace");
-    define_xml_namespace.makeXML = true;
   }
 
   @Override
@@ -69,11 +63,6 @@ public class DefineNamespace extends Syntax
               = ClassNamespace.getInstance(literal, ClassType.make(cname));
             decl.setType(ClassType.make("gnu.kawa.lispexpr.ClassNamespace"));
           }
-        else if (makeXML)
-          {
-            namespace = XmlNamespace.getInstance(prefix, literal);
-            decl.setType(ClassType.make("gnu.kawa.xml.XmlNamespace"));
-          }
         else
           {
             namespace = Namespace.valueOf(literal, prefix);
@@ -93,6 +82,4 @@ public class DefineNamespace extends Syntax
   {
     return tr.syntaxError ("define-namespace is only allowed in a <body>");
   }
-
-  public static final String XML_NAMESPACE_MAGIC = "&xml&";
 }

@@ -21,7 +21,7 @@ implements javax.tools.FileObject
      * It is the initial (default) value of pathLocalation.
      */
     public static final FilePath userDirPath =
-        FilePath.valueOf(System.getProperty("user.dir"));
+        FilePath.valueOf(System.getProperty("user.dir", "."));
 
     /** This is the current default path.
      * The initial value matches the {@code "user.dir"} property.

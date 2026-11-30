@@ -13,12 +13,6 @@
 			   (cond ((? k::gnu.expr.Keyword arg)
 				  (handle-keyword obj k:name (args (+ i 1)))
 				  (loop (+ i 2)))
-				 ((instance? arg <gnu.kawa.xml.KAttr>)
-				  (let* ((attr :: <gnu.kawa.xml.KAttr> arg)
-					 (name :: <java.lang.String> (invoke attr 'getName))
-					 (value (invoke attr 'getObjectValue)))
-				    (handle-keyword obj name value))
-				  (loop (+ i 1)))
 				 (else
 				  (handle-non-keyword obj arg)
 				  (loop (+ i 1)))))))))))

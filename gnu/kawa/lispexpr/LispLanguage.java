@@ -289,7 +289,6 @@ public abstract class LispLanguage extends Language
             types.put("class-type", LangObjType.typeClassType);
             types.put("class", LangObjType.typeClass);
             types.put("promise", LangObjType.promiseType);
-            types.put("document", ClassType.make("gnu.kawa.xml.KDocument"));
             types.put("readtable",
                       ClassType.make("gnu.kawa.lispexpr.ReadTable"));
             types.put("string-cursor", LangPrimType.stringCursorType);

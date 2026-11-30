@@ -1,0 +1,520 @@
+KAWA-SCHEME-ONLY -- CHANGELOG
+=============================
+
+This file describes what was taken out of, and changed in, the Kawa
+source tree, and why.  It is the entry point if something does not build
+or does not behave as you expect after the trimming.
+
+Original upstream:  https://gitlab.com/kashell/Kawa.git
+Base commit:         841afeb95f41e8d89f6bac7786a6340bd138a611
+                     2026-09-19  "Merge branch 'string-take-right-FString' into 'master'"
+Target:              a Scheme-only Kawa: reader, translator, compiler,
+                     runtime and Scheme library.  Nothing else.
+
+Style note: this file is plain text on purpose, in the GNU ChangeLog
+manner -- one '*' per item, no markup, no tables.
+
+
+CONTENTS
+========
+
+  I.    What this tree is
+ II.    Removed whole packages
+III.    Removed individual files
+ IV.    Code-level changes (the unavoidable wiring)
+  V.    Build system changes
+ VI.    Bug fixes made during the trim
+VII.    Documentation
+VIII.   How to build and where it stops
+ IX.    Left alone on purpose (dead but harmless)
+  X.    What to do if the build stops again
+ XI.    Second pass: robustness review (2026-11-30)
+XII.    Retired top-level documents (2026-11-30)
+
+
+I. WHAT THIS TREE IS
+====================
+
+Only the Scheme implementation survives:
+
+  * the S-expression reader (gnu.kawa.lispexpr)
+  * the Scheme translator and macro expander (kawa.lang)
+  * the standard syntax and module forms (kawa.standard)
+  * the general compiler and bytecode back end (gnu.expr + gnu.bytecode)
+  * the object model, sequences, numbers, text, ports
+  * the Scheme library in .scm form (kawa.lib, gnu/kawa/slib)
+
+Everything that was a second language, a GUI, a web container or a
+test/doc harness is gone.  The build produces lib/kawa.jar with a
+working kawa.repl.
+
+
+II. REMOVED WHOLE PACKAGES
+==========================
+
+(1500 files -> 726 files, counting everything except .git)
+
+  gnu/xquery            XQuery language implementation
+  gnu/q2                Q2: the XQuery run-time/query layer
+  gnu/xml               NamespaceBinding, XMLPrinter, NodeTree, XName
+  gnu/kawa/xml          XML data types on top of the object model (KNode...)
+  gnu/kawa/xslt         XSLT transformation
+  gnu/kawa/sax           SAX2 event bridge
+  gnu/commonlisp        Common Lisp dialect
+  gnu/ecmascript        ECMAScript/JavaScript dialect
+  gnu/jemacs            JEmacs: Emacs Lisp dialect plus editor front ends
+  gnu/brl               BRL web-scripting dialect
+  gnu/kawa/brl          BRL run-time support
+  gnu/kawa/servlet      Servlet / HttpServer layer (--http-start)
+  gnu/kawa/echo2        Echo2 web UI binding
+  gnu/kawa/android      Android UI binding
+  gnu/kawa/javafx       JavaFX front end
+  gnu/kawa/swingviews   Swing view classes
+  gnu/kawa/swtviews     SWT view classes
+  gnu/kawa/models       Picture/DrawShape/SVGUtils graphics model
+  testsuite             upstream test suite
+  doc                   manual sources and generated docs
+  debian                Debian packaging
+  nbproject             NetBeans project files
+
+Also removed: autogen.sh, configure.ac, Makefile.am (4 copies),
+Make-rules, source-list, config.classpath, classes-to-skip-for-runtime,
+.gitlab-ci.yml.  The autotools chain is gone; Ant is the only build.
+
+
+III. REMOVED INDIVIDUAL FILES
+=============================
+
+Inside packages that otherwise stay:
+
+  gnu/kawa/lispexpr/MakeXmlElement.java       XML literal syntax
+  gnu/kawa/lispexpr/ReaderXmlElement.java     the '<' reader entry
+  gnu/kawa/lispexpr/ResolveNamespace.java     $resolve-qname$
+  gnu/kawa/lispexpr/LispPackage.java          only used by XML namespaces
+  kawa/GuiConsole.java                        Swing console
+  kawa/GuiInPort.java                         Swing input port
+  kawa/ReplDocument.java                      Swing document model
+  kawa/ReplPane.java                          Swing output pane
+  kawa/ReplPaneOutPort.java                   Swing output port
+  kawa/DomTermBackend.java                    DomTerm back end
+  kawa/DomTermServer.java                     DomTerm server
+  kawa/langserver/KawaLanguageServer.java     LSP server (needs eclipse lsp4j)
+  gnu/kawa/io/JLineInPort.java                line editing (needs org.jline)
+  bin/cgi-servlet.c  bin/kawa.c  bin/kawapath.c  bin/qexo.in
+  kawa/lib/xquery/**                          XQuery Scheme library
+  kawa/lib/kawa/domterm.scm                   DomTerm integration
+  kawa/lib/kawa/pictures.scm                  graphics
+  kawa/lib/kawa/swing.scm                     Swing helpers
+  kawa/lib/windows.scm                        Swing window procedure
+  gnu/kawa/slib/gui.scm                       AWT GUI library
+  gnu/kawa/slib/swing.scm                     Swing library
+  gnu/kawa/slib/XML.scm                       XML helpers
+  gnu/kawa/slib/XStrings.scm                  XML string helpers
+
+Two of these deserve emphasis, because they are the reason the first
+build attempts failed with hundreds of errors:
+
+  * JLineInPort.java imports org.jline.*  (third party, not in the JDK)
+  * KawaLanguageServer.java imports org.eclipse.lsp4j.* (also third party)
+
+Neither jar is shipped, so javac could never resolve them.  Deleting the
+two files removed 248 errors in one step.  TtyInPort.make() used to
+reflectively construct JLineInPort; it now always returns the plain
+character port.  Shell.getJLineParserMethod() keeps its Class.forName
+guard and simply returns null.
+
+
+IV. CODE-LEVEL CHANGES
+======================
+
+Changes that were forced by the deletions (a deleted class left a live
+reference behind).  All are "cut the reference", not "write new
+features".
+
+  gnu/kawa/functions/DisplayFormat.java
+      - removed imports gnu.kawa.xml.KNode, gnu.xml.XMLPrinter,
+        gnu.kawa.models.{DrawImage,DrawShape,Picture,SVGUtils}
+      - removed writeKNode() and writePicture() and their registration
+        in the standardFormat table
+      - XML/AWT conditional blocks are gone, not just disabled
+
+  gnu/kawa/lispexpr/ReaderDispatch.java
+      - removed tab.set('<', new ReaderXmlElement())
+
+  kawa/lang/Translator.java
+      - removed the unused import gnu.xml.NamespaceBinding and its
+        empty conditional block
+
+  kawa/repl.java
+      - removed the --http-auto-handler and --http-start option branches
+      - browseManual(): the JavaFX/HttpServer probing and the whole
+        built-in HTTP viewer are replaced by a diagnostic string
+      - removed the --langserver branch (class deleted)
+
+  kawa/lib/misc.scm
+      - base-uri: the (as <gnu.kawa.xml.KNode> node):baseURI branch is
+        gone.  The function now answers only for the "no node" case;
+        with a node argument it returns #f.  The binding had to be
+        restructured because mixing #!null into a Path-typed let
+        is a compile-time error in Kawa's own type checker.
+
+  kawa/lib/kawa/base.scm, kawa/lib/prim_imports.scm
+      - removed the (require ...) lines that pulled names out of
+        gnu.kawa.xml.* and gnu.xml.XMLPrinter
+      - removed the corresponding names from the export lists:
+        $resolve-qname$, $xml-attribute$, $xml-comment$, $xml-CDATA$,
+        $xml-element$, $xml-processing-instruction$, $xml-text$,
+        define-xml-namespace, and later *print-xml-indent*, attributes,
+        children, html, make-attribute, make-element, unescaped-data
+      - $entity$ was removed by mistake in one pass and put back: it
+        binds gnu.kawa.lispexpr.LispLanguage:entityNamespace, a class
+        that is still present
+
+  gnu/kawa/reflect/Invoke.java
+      - "var args = ArgListVector.drop(ctx, 1)" became
+        "ArgListVector args = ..." so the file compiles at -source 8
+        (var is Java 10+; at source 8 it is parsed as a type name)
+
+
+V. BUILD SYSTEM CHANGES
+=======================
+
+build.xml was rewritten around three targets only:
+
+  java-classes      gnu/bytecode gnu/expr gnu/kawa/{format,functions,io,
+                    lispexpr,reflect,util} gnu/{lists,mapping,math,text}
+                    kawa/{lang,standard} + repl.java Shell.java
+                    Version.java Source*.java Telnet*.java
+  lib-scm-classes   kawa/lib/*.scm, in three kawac groups
+  slib-scm-classes  gnu/kawa/slib/*.scm
+
+Dropped targets: commonlisp-scm-classes, xml-classes, brl-classes,
+servlet-classes, android-classes, javafx-classes, jemacs-*,
+script-factory-xquery (and the XQuery META-INF/services entry).
+
+Repairs to the original script, which was stale relative to this
+source tree:
+
+  * java-classes did not include gnu/kawa/format, gnu/kawa/io or
+    kawa/langserver, although the sources import them
+  * lib-scm-classes listed prim_syntax.scm, a file that does not exist
+    anywhere in this repository (nor in Makefile.am); the entry was
+    dropped, std_syntax.scm was already in the list and does the job
+
+Modern-JDK settings, applied to both <javac> tasks:
+
+  encoding="${javac.encoding}"          default UTF-8
+  source="${javac.source}"              default 8
+  target="${javac.target}"              default 8
+  <compilerarg value="-Xlint:-options"/>  silence "source 8 is obsolete"
+
+Overridable on the command line, e.g. -Djavac.source=11 -Djavac.target=11.
+8 rather than 1.4/1.6 because JDK 12+ rejects sources below 8.
+
+Other build details:
+
+  * build-settings now depends="build-tools", so PreProcess is compiled
+    before the Java-version probe runs (this used to print
+    "Could not find gnu.kawa.util.PreProcess" on every clean build)
+  * preprocess.overwrite is true, because Version.java must be
+    regenerated: its template contains the placeholders "VERSION" and
+    "JAVA_SOURCE", and JAVA_SOURCE must become an integer
+  * the preprocess filterset now has a JAVA_SOURCE filter; previously
+    only VERSION was substituted, leaving
+    "public static final int COMPILED_JAVA_SOURCE = \"JAVA_SOURCE\";"
+    which does not compile
+  * preprocessing flags are pinned negative:
+    -enable:XML, -use:java.awt, -use:com.sun.net.httpserver
+
+
+VI. BUG FIXES MADE DURING THE TRIM
+==================================
+
+Reported here because they are behaviour changes, small as they are.
+
+  gnu/mapping/ArgListImpl.java  popLast()
+      The guard was an empty statement:
+          if (count == 0 || (numKeywords > 0 && ... >= count))
+              ; // ERROR FIXME
+          return values[--count];
+      so popping from an empty argument list silently walked off the
+      array (count became -1 and a later access failed somewhere else).
+      It now throws IndexOutOfBoundsException with a message.
+
+  gnu/expr/Language.java  detect(String)
+      Still probed "-*- xquery -*-", "-*- emacs-lisp -*-",
+      "-*- common-lisp -*-" and a leading "(:".  None of those
+      languages exist in this tree any more, so every probe was
+      guaranteed to return null.  The probes are removed; "kawa:LANG",
+      "-*- scheme -*-" and a leading ";;" still work.
+
+  gnu/kawa/io/TtyInPort.java  make(...)
+      Used to reflectively instantiate gnu.kawa.io.JLineInPort whenever
+      CheckConsole.useJLine() >= 0.  The class is gone, so every call
+      paid for a failed Class.forName plus a caught Throwable.  It
+      now constructs the plain port directly.  isJLine() still
+      returns false, as before.
+
+  kawa/repl.java  browseManual(...)
+      Auto-detection through Class.forName("...KawaJavafxApplication")
+      and Class.forName("...KawaHttpHandler") could only fail, and the
+      "javafx" branch would then try to load doc/browse-kawa-manual,
+      a file that this tree does not ship.  Both are gone; the
+      function reports exactly what is missing.
+
+
+VII. DOCUMENTATION
+==================
+
+Written for this tree.  Originally plain text; the maintained copies are
+XHTML (see XIII):
+
+  USER-MANUAL.html       how to build, run, compile, and what the libraries
+                         offer; what changed for users
+  INTERNAL-MANUAL.html   the architecture: package by package, the compiler
+                         phases, the module system, the run-time model,
+                         and where to add things
+
+  CHANGELOG         this file
+
+Old per-directory ChangeLog files were renamed to ChangeLog.old,
+because the historical entries refer to files that no longer exist
+here.  Nothing was deleted; the history is still there under the
+new name.  ChangeLog.invoke became ChangeLog.old.invoke.
+ChangeLists.md (the earlier working note) was folded into this file.
+
+The rest of the upstream paperwork followed in the second pass:
+TODO, NEWS, ANNOUNCE and INSTALL became TODO.old, NEWS.old,
+ANNOUNCE.old and INSTALL.old.  They describe upstream Kawa, not this
+tree; section XII lists each one and its replacement.  The contents
+were not edited, and git mv kept the history.
+
+Existing material that was read and used as source: README.md,
+INSTALL.old, ANNOUNCE.old, NEWS.old, TODO.old, AUTHORS, the
+package.html files in gnu/expr, kawa/lang, kawa/standard,
+gnu/mapping, gnu/text.
+
+
+VIII. HOW TO BUILD AND WHERE IT STOPS
+=====================================
+
+    ant                 builds classes, lib/kawa.jar, bin/kawa.sh
+    ant jar             only the jar
+    java -cp lib/kawa.jar kawa.repl
+    bin/kawa.sh         the generated launcher
+
+Expected warnings, none of them fatal:
+
+    -source 8 with no bootclasspath
+    [removal] Object.finalize() in OutPort, SeqPosition, ConsumerWriter,
+              SubSequence
+    [removal] ThreadDeath and Thread.stop() in Shell.java, Telnet.java
+
+Verified so far, on JDK 21:
+
+    build-tools        OK
+    preprocess         OK
+    java-classes       559 files, OK (after the two fixes in V)
+    lib-scm-classes    first group 54 files OK; second group stopped at
+                       kawa/lib/kawa/base.scm on 7 dangling exports,
+                       now removed
+    third group and slib-scm-classes   not yet run
+
+
+IX. LEFT ALONE ON PURPOSE
+=========================
+
+Dangling but harmless, and deliberately not "fixed":
+
+  * Language.getInstance("xquery") style lookups that only appear as
+    strings (ApplicationMainSupport property tables).  They return
+    null, which callers tolerate.
+  * Class.forName("kawa.GuiConsole"), Class.forName("kawa.DomTermBackend"),
+    Class.forName("gnu.kawa.javafx.KawaJavafxApplication") in repl.java.
+    They are inside try/catch and are reached only for --swing/--javafx.
+  * "swing" and "javafx" entries in startGuiConsole().  They now
+    report "caught exception java.lang.ClassNotFoundException".
+  * repl printOptions still advertises -w (GUI window).  The GUI
+    classes are gone, so -w fails with a message; the option text was
+    not touched to keep the diff small.
+  * TODO.old, NEWS.old, ANNOUNCE.old, INSTALL.old, AUTHORS,
+    ChangeLog.old: historical text, mentions subsystems that no
+    longer exist.  Not rewritten.  See XII for the four top-level
+    files and their replacements.
+
+
+X. WHAT TO DO IF THE BUILD STOPS AGAIN
+======================================
+
+Order of stages, and what each failure means:
+
+  1. java-classes
+     "程序包 X 不存在" -> a third-party dependency came back.  Check
+     the import, then delete the file or exclude it in build.xml.
+     "找不到符号 var" -> a Java 10 construct at source 8; either
+     -Djavac.source=11 or spell out the type.
+  2. make-char-tables
+     runs kawa.repl on gnu/kawa/util/generate-charsets.scm.  A failure
+     here is a run-time initialisation problem in the compiler itself, not a
+     library problem.
+  3. lib-scm-classes
+     "exported but never defined" -> a name in an (export ...) list
+     whose provider was deleted.  Delete the name from the export list;
+     do not invent a definition.
+     "cannot convert literal ... to Type ..." -> a let binding mixes
+     incompatible types; split the branches.
+     "unknown variable" at --warn-as-error -> a (require <...>) or
+     (import ...) still points at a removed module.
+  4. slib-scm-classes
+     same diagnostics as 3, for gnu/kawa/slib.
+  5. jar / kawa.sh
+     normally fine once 1-4 pass.
+
+If a fix would need new classes or new library modules, that is out of
+scope for this tree: report it instead of inventing an implementation.
+
+
+XI. SECOND PASS: ROBUSTNESS REVIEW (2026-11-30)
+==============================================
+
+Scope: a second read of gnu/bytecode, gnu/expr, gnu/mapping, gnu/text,
+gnu/kawa/io, gnu/kawa/functions, kawa/lang, kawa/standard and kawa/lib,
+looking for failures that survive compilation: null properties,
+reference comparison of strings, unchecked number parsing, and build
+orders that only work on a dirty tree.  Full reasoning, including the
+candidates that were rejected, is in INTERNAL-MANUAL.html chapter 16.
+
+  * gnu/kawa/io/Path.java: userDirPath now uses
+    System.getProperty("user.dir", ".").  Before, a JVM without
+    user.dir failed in a static initialiser, so Path itself could
+    not load.
+
+  * gnu/mapping/Namespace.java (toString): prefix != "" was a
+    reference comparison; changed to prefix.length() != 0.  Empty
+    prefixes no longer print a stray space.
+
+  * gnu/kawa/io/PrettyWriter.java (startLogicalBlock): the
+    *print-right-margin* and *print-miser-width* values are parsed
+    inside try/catch, with 80 and -1 as fallbacks.  A non-numeric
+    parameter used to abort printing, often while printing another
+    error.
+
+  * kawa/standard/IfFeature.java: os.name and os.arch are read with
+    a "" default.  A JVM that does not define them no longer throws
+    NullPointerException while building (features).
+
+  * build.xml: the jar target now depends on classes as well as
+    script-factory-scheme, and creates ${dist.dir}/lib first.  The
+    lib directory does not exist in a fresh checkout, so <jar> used
+    to fail with "No such file or directory" after a full compile.
+
+  * All 548 Java files were re-parsed with a Java 8 grammar parser
+    after these edits; no syntax errors.  No compiler was available
+    here, so the user's JDK 21 + ant run is still the authority.
+
+Deliberately not changed, with reasons in INTERNAL-MANUAL.html 18.3:
+CallContext.getRestPlainList's if(false), CharArrayInPort.reset's
+string path, Values.print's fixed readable flag, string->vector's
+surrogate note, and the InterruptedException swallows in Promise and
+QueueReader.
+
+XII. RETIRED TOP-LEVEL DOCUMENTS (2026-11-30)
+=============================================
+
+Four files were renamed, not deleted and not edited.  The suffix .old
+means "snapshot of upstream paper"; it does not mean "old version of
+a document that is still maintained".
+
+  TODO -> TODO.old
+    Was upstream's wish list, pruned by hand during the trim.  Most
+    entries concern JEmacs, BRL/KRL, XQuery/XML, servlets, Swing or
+    DomTerm, all removed here.  Keeping it active would send a reader
+    looking for files that do not exist.  The few still-valid items
+    (the -w advertisement, dead GUI reflection, base-uri, Language.detect,
+    the numeric hashCode gap, swallowed interrupts) are restated in
+    INTERNAL-MANUAL.html 18.3, so freezing the file loses no work.
+
+  NEWS -> NEWS.old
+    One line pointing at the upstream web news page.  It cannot
+    describe this tree; CHANGELOG is the dated, local record now.
+
+  ANNOUNCE -> ANNOUNCE.old
+    The Kawa 1.6.1 announcement.  Its cygnus.com and ftp URLs are dead;
+    it is provenance, not an introduction.  README.md replaces it.
+
+  INSTALL -> INSTALL.old
+    Twelve lines pointing at doc/kawa.texi and the online installation
+    chapter.  doc/ was removed, so the instruction cannot be followed.
+    USER-MANUAL.html section 2 (BUILD) replaces it and is written against
+    this build.xml.
+
+Renamed in the documentation pass (see XIII):
+
+  USER-MANUAL     -> USER-MANUAL.old     plain-text snapshot
+  INTERNAL-MANUAL -> INTERNAL-MANUAL.old plain-text snapshot
+
+Not renamed:
+
+  README.md          rewritten for this tree; current.
+  CHANGELOG          this file; current.
+  USER-MANUAL.html   current; the maintained manual.
+  INTERNAL-MANUAL.html current; the maintained source map.
+  AUTHORS            upstream attribution; required by the provenance chain.
+  COPYING            the license; not documentation to retire.
+
+Why keep them at all: provenance (the tree is a derivative of a
+specific upstream commit), attribution (ANNOUNCE/AUTHORS name the
+origin), and archaeology (a frozen file can be diffed against upstream
+later).  Deleting them would lose all three and answer no question.
+
+No build impact: build.xml, the Java sources and the Scheme sources
+never read these files.  The renames were done with git mv in one
+commit, so `git log --follow TODO.old` still reaches upstream history.
+
+XIII. XHTML MANUALS (2026-11-30)
+================================
+
+The plain-text manuals were useful during the trim, when every line was
+a diff against upstream.  They are now retired to .old because the tree
+has a stable shape and a reader needs navigation, not a changelog of
+prose.
+
+  * USER-MANUAL and INTERNAL-MANUAL were renamed to .old with git mv.
+    Their content is unchanged.  They remain in the tree as the
+    plain-text snapshot of what the first two passes believed.
+
+  * USER-MANUAL.html is a single-file XHTML 1.1 document with CSS 2.0,
+    no JavaScript, no external assets.  It covers build, run, lexical
+    and datum syntax, program structure, control, procedures, numbers,
+    lists, eval, I/O, types, Java interop, modules, compiling, robustness,
+    troubleshooting, and a coverage map against the GNU Kawa manual at
+    https://www.gnu.org/software/kawa/pt01.html.
+
+  * INTERNAL-MANUAL.html is the same plain format and goes deeper: gnu.bytecode,
+    gnu.expr, the reader, gnu.mapping, gnu.lists, gnu.math, gnu.kawa.io,
+    gnu.kawa.functions/reflect/format/util/ant, kawa.lang, kawa.standard,
+    kawa.lib and gnu.kawa.slib.  It includes seven end-to-end flows,
+    module/class generation, the build graph, extension seams without new
+    files, tombstones, a source-level bug register, and a complete class
+    index plus a mechanical library-surface index.
+
+  * README.md now points at the .html files and lists the .old snapshots
+    under historical papers.
+
+  * The HTML files are generated from the tree, not copied from upstream
+    doc/.  The class index and library surface are mechanical; the prose
+    chapters were written against the source at c6c1c54.  When a manual
+    and the source disagree, the source is correct.
+
+  * Both manuals use a deliberately plain 1990s look: white background,
+    Times New Roman, black rules, gray table headers, blue links, no
+    decoration and no layout tricks.  The manuals themselves do not
+    record commit hashes or repository metadata.
+
+  * No Java or Scheme source changed for this documentation pass.  The
+    only build-relevant fact is that .html and .old are not read by
+    build.xml, so packaging is unaffected.
+
+-- end of CHANGELOG --
+
+

@@ -77,17 +77,7 @@ public abstract class Language
     { "scheme", ".scm", ".sc", ".sld", "kawa.standard.Scheme" },
     { "r5rs", ".scm", "kawa.standard.Scheme" },
     { "r6rs", ".scm", "kawa.standard.Scheme" },
-    { "r7rs", ".scm", "kawa.standard.Scheme" },
-    { "krl", ".krl", "gnu.kawa.brl.BRL" },
-    { "brl", ".brl", "gnu.kawa.brl.BRL" },
-    { "emacs", "elisp", "emacs-lisp", ".el", "gnu.jemacs.lang.ELisp" },
-    { "xquery", ".xquery", ".xq", ".xql", "gnu.xquery.lang.XQuery" },
-    { "kashell", ".ksl", "gnu.q2.lang.Q2" },
-    { "q2", ".q2", "gnu.q2.lang.Q2" },
-    { "xslt", "xsl", ".xsl", "gnu.kawa.xslt.XSLT" },
-    { "commonlisp", "common-lisp", "clisp", "lisp",
-      ".lisp", ".lsp", ".cl",
-      "gnu.commonlisp.lang.CommonLisp" }
+    { "r7rs", ".scm", "kawa.standard.Scheme" }
   };
 
   /** Get a list of all available languages */
@@ -172,21 +162,14 @@ public abstract class Language
               return lang;
           }
       }
-    // Check for various Emacs language/mode patterns.
+    // Check for the Scheme Emacs mode line.  The other dialects that used
+    // to be probed here (XQuery, Emacs Lisp, Common Lisp) are not part of
+    // this build, so probing them would only return null.
     if (str.indexOf("-*- scheme -*-") >= 0)
       return getInstance("scheme");
-    if (str.indexOf("-*- xquery -*-") >= 0)
-      return getInstance("xquery");
-    if (str.indexOf("-*- emacs-lisp -*-") >= 0)
-      return getInstance("elisp");
-    if (str.indexOf("-*- common-lisp -*-") >= 0
-        || str.indexOf("-*- lisp -*-") >= 0)
-      return getInstance("common-lisp");
-    // Does it start with an XQuery comment or XQuery version statement?
-    if (str.startsWith("(:") || str.startsWith("xquery"))
-      return getInstance("xquery");
     if (str.startsWith(";;"))
       return getInstance("scheme");
+    // A leading "(: ..." is an XQuery comment; not supported here.
     return null;
   }
 

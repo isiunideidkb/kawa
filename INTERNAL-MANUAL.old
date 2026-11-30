@@ -1,0 +1,974 @@
+KAWA (SCHEME-ONLY) -- INTERNAL MANUAL
+====================================
+
+How this trimmed Kawa is put together: the two-layer package model,
+what each package does, the compilation phases, the module system, the
+run-time representation, the build machinery, and the places where one
+would add something.
+
+Reading order: sections 1-3 give the map; 4-8 give the compiler; 9-12
+give the run-time and data model; 13-15 give build and extension notes;
+16 is a robustness audit of the trimmed tree; 17 inventories the
+retired papers and the open items that survived them.
+
+This is a description of the code in THIS tree.  Where upstream Kawa
+has more (XML, XQuery, other dialects, GUI), that is gone and mentioned
+only as a tombstone.
+
+
+1. THE TWO LAYERS
+=================
+
+Every source file belongs to one of two namespaces, and the split is
+architectural, not cosmetic:
+
+  gnu.*            the library layer.  Reusable, language-agnostic.
+                   gnu.expr is a generic Lisp-family compiler; it does
+                   not know what "define" means, or what Scheme is.
+                   gnu.bytecode is a JVM class-file emitter and nothing
+                   else.  gnu.lists, gnu.mapping, gnu.math, gnu.text
+                   are object models and utility libraries.
+                   Dependency direction: gnu.* never imports kawa.*.
+
+  kawa.*           the application layer.  This is the Scheme
+                   implementation: kawa.lang holds the translator,
+                   kawa.standard the syntax and module forms, kawa.lib
+                   the Scheme library, kawa.repl the entry point.
+                   Dependency direction: kawa.* imports gnu.* freely.
+
+Consequence: to add another Lisp dialect you would subclass
+gnu.expr.Language and provide a translator; kawa.lang.Translator itself
+extends gnu.expr.Compilation, and kawa.standard.Scheme (the language
+object) extends gnu.kawa.lispexpr.LispLanguage (the reader).
+
+The numeric-tower, sequence and procedure classes are shared by both
+layers, which is why gnu.mapping has a class called Procedure and
+gnu.expr has ApplyExp, and why neither of them mentions Scheme.
+
+
+2. PACKAGE MAP
+==============
+
+File counts are for this tree, excluding ChangeLog files.
+
+  gnu/bytecode          63  JVM back end.
+                            ClassType, ArrayType, ObjectType, PrimType,
+                            Method, Field, CodeAttr, Label, Variable,
+                            ConstantPool, Scope, SourceFile, AttrContainer,
+                            StackMap.  Emits class files, computes
+                            verification types, writes/reads attributes.
+
+  gnu/expr              79  The generic compiler.
+                            Language (abstract), Compilation (driver and
+                            state machine), Expression and its ~30
+                            subclasses, Declaration, ScopeExp, ModuleExp,
+                            LambdaExp, Language subclasses for
+                            javax.script (KawaScriptEngine), the pass
+                            classes (PushApply, InlineCalls, ANormalize,
+                            ChainLambdas, FindTailCalls, FindCapturedVars,
+                            ResolveNames), the Target family
+                            (ConsumerTarget, StackTarget, IgnoreTarget,
+                            ConditionalTarget), LitTable, ModuleManager,
+                            ModuleInfo, TypeValue, PrimProcedure.
+
+  gnu/lists             59  Sequences.
+                            Sequence, AbstractSequence, LList, Pair,
+                            FVector, PrimVector, the generated *Vector
+                            classes, CharBuffer, Consumer, ConsumerWriter,
+                            Position/SeqPosition, arrays (Array,
+                            SimpleArray, GeneralArray), TreeList.
+
+  gnu/mapping           59  Lisp object model.
+                            Procedure and Procedure0..4/N, MethodProc,
+                            ArgList/ArgListVector/ArgListPair/CallContext,
+                            Symbol, Namespace, Environment,
+                            SimpleEnvironment, InheritingEnvironment,
+                            Location and its variants, Values, Promise,
+                            Keyword, PropertyKey, HasSetter.
+
+  gnu/math              33  Numeric tower.
+                            IntNum (bignum), RatNum, RealNum, DFloNum,
+                            Complex, Quantity, Unit, Dimensions,
+                            DateTime, MPN (the big-integer kernel),
+                            BitOps, plus the *Format classes.
+
+  gnu/text              14  Text and diagnostics.
+                            Char (the Kawa character object), Lexer,
+                            SourceMessages, SourceError, SourceLocator,
+                            SyntaxException, StringCursor,
+                            LineBufferedReader (in gnu.text? see note),
+                            NamedCharTable, StandardNamedChars, Options.
+
+  gnu/kawa/io           19  Ports and files.
+                            InPort, OutPort, BinaryInPort, BinaryOutPort,
+                            CharArrayInPort/OutPort, TtyInPort, Path,
+                            CheckConsole, TermErrorStream, PrettyWriter
+                            glue, URI handling.  (JLineInPort removed.)
+
+  gnu/kawa/format       13  Output formatting framework.
+                            AbstractFormat, GenericFormat, CompoundFormat,
+                            DelimitSubFormat, IntegerFormat,
+                            EnglishIntegerFormat, CaseConvertFormat,
+                            LiteralFormat, FlushFormat.
+
+  gnu/kawa/functions    60  Scheme primitives implemented in Java.
+                            arithmetic ops (AddOp, MultiplyOp, ...),
+                            Apply/ApplyToArgs, Display, Write, Format,
+                            MakeProcedure, ValuesMap, AppendValues,
+                            ArrayRef/ArraySet, BitwiseOp, Convert,
+                            ParseFormat, RunProcess, Setter...
+
+  gnu/kawa/lispexpr     29  The Lisp/Scheme reader.
+                            ReadTable, ReaderDispatch, ReaderDispatchMisc,
+                            ReaderQuote, ReaderVector, ReaderNestedComment,
+                            ReaderExtendedLiteral, ReaderString,
+                            LispReader, LispLanguage, BracketApply,
+                            DefineNamespace, LangObjType, LispObject,
+                            PairWithPosition.  (ReaderXmlElement,
+                            MakeXmlElement, ResolveNamespace removed.)
+
+  gnu/kawa/reflect      30  Java reflection bridge.
+                            Invoke, SlotGet, SlotSet, ClassMethods,
+                            MakeAnnotation, InstanceOf, LazyType,
+                            MultValuesType, TypeProxy, FieldLocation,
+                            StaticFieldLocation, MethodLocation...
+
+  gnu/kawa/util         20  Utilities, including the build helper
+                            PreProcess (the #ifdef processor), hash
+                            tables (GeneralHashTable, WeakHashTable,
+                            IntHashTable), Signals, ExitCalled.
+
+  gnu/kawa/slib         23  SLIB-compatible Scheme library (.scm).
+                            srfi1/2/13/14/34/37/60/69, Streams*, genwrite,
+                            pp, ppfile, printf, pregexp, readtable,
+                            syntaxutils, testing, conditions.
+
+  gnu/kawa/ant           5  Ant tasks (XCopy, Kawac) and PreProcess
+                            driver used by build.xml.
+
+  kawa/lang             35  Scheme compile-time layer.
+                            Translator (the big one), Syntax,
+                            SyntaxForm, SyntaxRules, SyntaxRule,
+                            SyntaxPattern, SyntaxTemplate, Pattern and
+                            its subclasses, TemplateScope, Macro, Lambda,
+                            Quote, Eval, CompileFile, Continuation,
+                            CalledContinuation, Record, RecordConstructor,
+                            GenericError, NamedException.
+
+  kawa/standard         48  Scheme syntax and module forms.
+                            Scheme (the Language object), SchemeCompilation,
+                            define, lambda, let, letrec, begin, set!,
+                            define-syntax, syntax-rules, syntax-case,
+                            define-alias, define-class, define-unit,
+                            define-library, export, import,
+                            module-name, module-static, module-extends,
+                            module-implements, require, Include, load,
+                            object, try-catch, fluid-let, constant-fold,
+                            define-autoload, thisRef...
+
+  kawa/lib              86  The Scheme library, as .scm.
+                            See USER-MANUAL section 6 for the list.
+
+  kawa/repl.java         1  Command-line entry: option parsing, REPL
+                            loop, batch compile, telnet server startup.
+  kawa/Shell.java        1  The REPL engine proper: reading, evaluating,
+                            printing, error recovery, prompt handling.
+  kawa/Telnet*.java      4  Character-level telnet server and streams.
+  kawa/Source*.java      2  Source positions for REPL input.
+  kawa/Version.java.in   1  Template for Version.java (build-generated).
+
+
+3. WHO CALLS WHOM (one screen)
+==============================
+
+  kawa.repl.main
+    -> Shell.run / Compilation
+      -> Language.parse(InPort)                [gnu.expr.Language]
+        -> LispReader.readCommand             [gnu.kawa.lispexpr]
+          -> ReadTable / ReaderDispatch       [reader syntax]
+      -> Translator.scanForm(sexp, module)    [kawa.lang]
+        -> Syntax / Macro expansion
+           -> SyntaxRules.expand              [kawa.lang]
+           -> Translator.rewrite              [form -> Expression]
+      -> ModuleExp (a LambdaExp)              [gnu.expr]
+      -> pass pipeline (section 5)
+      -> ClassType / Method / CodeAttr        [gnu.bytecode]
+      -> .class bytes, or a ModuleBody instance for the REPL
+
+
+4. READING
+==========
+
+The reader is a table-driven Lisp reader, not a recursive-descent parser.
+
+  Lexer            gnu.text.Lexer        character source, line/column,
+                                          unread, port, error reporting
+  LispReader       gnu.kawa.lispexpr     readCommand(), readObject(),
+                                          #! directives, datum labels
+  ReadTable        gnu.kawa.lispexpr     a map from character to a
+                                          ReadTableEntry
+  ReaderDispatch   "                    the '#' dispatcher (#t, #x1F,
+                                          #u8(...), #( ... ), #| |#, ...)
+  ReaderQuote etc.                      '`, ,@ , " , ( )
+
+A '<' used to be a reader entry for XML element syntax; that entry was
+removed with the XML package, so '<' is now an ordinary character
+(which, in a datum position, is a symbol character).
+
+The reader produces plain Java objects: Pair, FVector, Char, IntNum,
+String, Symbol, Values.  It does NOT produce Expressions.  Translation
+is a separate stage, which is the whole point of the gnu/kawa split.
+
+
+5. THE COMPILER PIPELINE
+========================
+
+Driven by gnu.expr.Compilation, which keeps an explicit state so that
+passes and re-compilation of one module are idempotent.  The states,
+in order (Compilation.java constants):
+
+  PROLOG_PARSING   1   scanning the head of the file for module-name
+  PROLOG_PARSED    2   module name/class known, body still being read
+  BODY_PARSED      4   every form has been translated to an Expression
+  RESOLVED         6   lexical bindings resolved
+  PRE_WALKED       8   PushApply done
+  WALKED          10   inlining/optimisation passes done
+  COMPILE_SETUP   12   fields, methods, literals allocated
+  COMPILED        14   bytecode generated
+  CLASS_WRITTEN   16   class file written
+  ERROR_SEEN     100   any error; the build stops here
+
+The interesting part is between PRE_WALKED and COMPILED:
+
+  PushApply.pushApply(mexp, comp)
+      Rewrites the surface call convention.  A Scheme application
+      (f x y) is not necessarily a Java call: it becomes an ApplyExp
+      whose function is an expression, so that (f) can dispatch on a
+      Procedure object at run time.  Static calls to known
+      PrimProcedures are preserved as direct invocations.
+
+  InlineCalls.inlineCalls(mexp, comp)
+      Turns ApplyExp nodes whose operator is a known Procedure into
+      direct calls, folds constants, and lets primitives declare
+      their own side conditions.  This is where (+ 1 2) stops being
+      a call to a Procedure object.
+
+  ANormalize.aNormalize(mexp, comp)          [optional, --enable-anf]
+      Converts to administrative normal form: every intermediate
+      value gets a name.  Off by default; useful for debugging.
+
+  ChainLambdas.chainLambdas(mexp, comp)
+      Links the LambdaExps of a module into one chain, so that
+      allocation and code generation can walk them linearly instead
+      of recursing through the tree.
+
+  FindTailCalls.findTailCalls(mexp, comp)
+      Marks tail positions and decides which calls can be compiled as
+      jumps/gotos in the same Java method.  Kawa's "full tail calls"
+      option (--full-tailcalls) makes every tail position a real tail
+      call instead of only the ones that fit the Java stack model.
+
+  FindCapturedVars.findCapturedVars(mexp, comp)
+      Decides which Declarations must live in a heap frame (closure
+      environment) and which can stay in Java locals.  This is the
+      difference between a lambda compiled to a static method with
+      parameters and one compiled to an inner class with fields
+      (see section 7).
+
+After WALKED:
+
+  ModuleExp.allocFields / allocChildMethods
+      Give the module class its static fields and its method slots;
+      literals are interned through LitTable.
+
+  LambdaExp.allocFrame / allocChildClasses
+      Allocate the closure frame and the inner classes for lambdas
+      that capture variables.
+
+  Expression.compile(target)
+      Each Expression subclass emits code through a Target:
+        StackTarget        value on the JVM operand stack
+        ConsumerTarget     value written to a Consumer (ports, lists)
+        IgnoreTarget       value dropped
+        ConditionalTarget  value as a branch condition
+      and gnu.bytecode.CodeAttr turns that into instructions.
+
+
+6. EXPRESSION IR
+================
+
+gnu.expr.Expression is the base of the tree.  The subclasses that
+matter for Scheme:
+
+  QuoteExp        a literal (immediate or interned)
+  ReferenceExp    a variable reference, resolved to a Declaration
+  SetExp          assignment
+  IfExp           conditional; carries a ConditionalTarget
+  BeginExp       sequencing
+  LetExp          let / letrec binding (with inits and body)
+  FluidLetExp     dynamic binding (Scheme's parameterize uses it
+                  indirectly, fluid-let directly)
+  LambdaExp       a procedure; also the base for ModuleExp
+  ModuleExp       a whole file/module: a LambdaExp with module flags
+  ApplyExp        a call: function expression plus argument array
+  TryExp          try/catch/finally
+  SynchronizedExp monitors
+  ObjectExp       (object ...) anonymous class instance
+  ClassExp        (define-class ...) generated class
+  CaseExp         (case ...) dispatch
+  BlockExp        named block with exits (used by call/cc-ish forms)
+  ExitExp         non-local exit
+  ErrorExp        a compile error that still has a type
+
+ScopeExp is the base for anything with a scope: LambdaExp, LetExp,
+ModuleExp.  Declaration is a binding: name, type, flags (simple,
+constant, captured, fluid...).  NameLookup is the interface a
+Compilation uses to resolve a symbol to a Declaration; ResolveNames is
+the pass that applies it after parsing.
+
+Two conventions worth knowing:
+
+  * "simple" declarations (Declaration.FLAG_SIMPLE) are ordinary
+    Java locals or fields; non-simple ones live in a Location object
+    because Scheme allows set! on them and they can be captured.
+
+  * Expansion produces Expressions, never side effects on the source.
+    Macro/Syntax classes return an Expression from rewrite(); if a
+    macro returns a non-Expression, Translator.rewrite turns it into
+    one (QuoteExp for self-evaluating data).
+
+
+7. CLOSURES AND CALLS AT RUN TIME
+=================================
+
+There are three ways a Scheme procedure can exist:
+
+  PrimProcedure      a static Java method plus metadata (arity, types)
+  Procedure subclass a Java object with applyN/apply methods
+  ModuleMethod       a member of a module class (Scheme-level define)
+
+A lambda that captures nothing and is not a procedure object can be
+compiled to a private static method and called directly (after
+InlineCalls has decided it is a known function).  A lambda that escapes
+as a value becomes an instance of a generated class extending
+ProcedureN, holding the captured values as fields.
+
+Arguments are passed through gnu.mapping.CallContext: a reusable
+ArgList plus a ValueStack, so that apply and multiple values do not
+allocate per call.  checkArgCount / checkN / getNextArg are the
+protocol.  Values (multiple return values) are a tree, not a vector,
+in gnu.mapping.Values.
+
+Tail calls: at the Java level a tail call to a known procedure in the
+same module becomes a goto; to an unknown procedure it becomes a call
+through the procedure object.  --full-tailcalls routes every tail
+position through a trampoline loop (Compilation.CALL_WITH_TAILCALLS)
+instead of relying on the JVM stack.
+
+This is also why `(define plus +) (plus 1 2)` does not inline: the
+binding is a ReferenceExp to a variable, and InlineCalls only folds
+when the operator is a constant known Procedure object.  (A TODO item
+wishes otherwise.)
+
+
+8. MODULES
+==========
+
+A file is a module.  ModuleExp is a LambdaExp whose class becomes the
+module class.  Flags (ModuleExp.INTERACTIVE, STATIC, STATIC_RUN,
+etc.) decide:
+
+  * whether the module's definitions are instance fields (default for
+    the REPL) or static fields (module-static #t);
+  * whether the module body runs at class-initialisation time
+    (module-static-run) or must be invoked explicitly.
+
+ModuleManager and ModuleInfo are the cache: a ModuleInfo knows the
+class, the source, the timestamp, and whether it is up to date.  This
+is what makes (require <foo>) cheap on the second use, and what
+`kawa.repl -C` writes into the .class files so that a later
+(require <foo>) can find them without the .scm source.
+
+require/import:
+  kawa.standard.require.java       old form: (require <mod>),
+                                   (require (only <mod> name ...)),
+                                   (require (rename <mod> old new))
+  kawa.standard.ImportFromLibrary  (import (lib name ...)), R7RS-style
+  kawa.standard.export.java        (export name ...)
+  kawa.standard.define_library.java (define-library ...)
+
+DeclSetMapper (in require.java) is the bookkeeping object that maps a
+set of imported names to their Declarations; that is how "only",
+"except" and "rename" are implemented without copying the module.
+
+Running a module: ModuleExp.evalModule(Environment, CallContext, ...)
+either applies the module's run method or, for a CompiledModule, calls
+its constructor/static initialiser.  ModuleBody is the abstract class
+the generated module class extends.
+
+
+9. PROCEDURES, ENVIRONMENTS, LOCATIONS
+======================================
+
+Environment is a map from Symbol to Location.  Namespaces are the
+top-level, globally shared environment (Scheme's default namespace);
+InheritingEnvironment chains a child to parents; SimpleEnvironment is
+one table with a parent pointer.  Environment.get(name) returns a
+Location, and Location.get/set is the only way Scheme variables are
+read and written.  A Declaration that is "simple" is compiled to a
+direct local/field access and never becomes a Location; that is the
+main performance trick of the compiler.
+
+Location subclasses: PlainLocation (a box), NamedLocation (has a name
+and an environment), DynamicLocation (thread-local, for fluid-let and
+parameterize), ConstrainedLocation (type check on set), ProcLocation
+(a parameter with a converter procedure), IndirectableLocation.
+
+Procedure.apply(CallContext) is the single entry point.  Arity-specialised
+subclasses (Procedure0..Procedure4, ProcedureN, Procedure0or1,
+Procedure1or2) avoid boxing the whole argument list for common cases.
+MethodProc is a Procedure that also knows its parameter types, used by
+PrimProcedure for Java methods.
+
+arglist: CallContext holds an ArgList (ArgListImpl with an Object[]
+values array, or ArgListPair for a list) and tracks keyword arguments
+(numKeywords, sortedKeywords).  popLast() had an empty-statement guard
+in upstream; it now throws instead of silently underflowing (see
+CHANGELOG section VI).
+
+
+10. DATA STRUCTURES
+===================
+
+Sequences (gnu.lists) are the uniform abstraction over lists, vectors
+and strings:
+
+  Sequence        has get/set by int index, size, and a Consumer
+  AbstractSequence, SimpleSequence, FillSequence
+  LList, Pair     proper lists; Pair is mutable, LList.Empty is ()
+  FVector         general object vector (the Scheme vector)
+  PrimVector      template; FVector, BitVector, ByteVector, ..., U64Vector
+                  are generated from gnu/lists/PrimVector.template by
+                  PreProcess at build time -- do not edit the generated
+                  files, edit the template
+  CharBuffer      growable character sequence (string builder)
+  Consumer        sink interface; ConsumerWriter adapts it to java.io.Writer
+  Position        cursor over a Sequence; SeqPosition the usual impl
+
+Strings are java.lang.String plus CharBuffer at build time; Scheme
+characters are gnu.text.Char objects (a Char has a code point, so
+(char->integer) is exact for the whole Unicode range).
+
+The numeric tower (gnu.math) is IntNum (arbitrary precision, MPN
+kernel), RatNum (exact rational), DFloNum (double), Complex, and
+Quantity/Unit for dimensioned numbers.  RealNum is the common supertype
+used by arithmetic ops; NumberCompare and the *Format classes live here
+too.  exact->inexact is implemented for RealNum only -- a known gap
+listed in TODO.old and in 17.3 below.
+
+
+11. TEXT, PORTS, PATHS
+======================
+
+gnu.text:
+  Char             character object, classification predicates
+  Lexer            character-level scanner with position and errors
+  SourceMessages   the diagnostic list: warnings, errors, fatal,
+                   seenErrors(), printAll(); every compilation carries one
+  SourceError      one message with line/column and severity
+  SyntaxException  thrown to abort a compilation after fatal errors
+  StringCursor     a cursor over a String, for small parsers
+
+gnu.kawa.io:
+  InPort / OutPort      the two port hierarchies; OutPort is a
+                       Consumer plus formatting state (column,
+                       logical blocks, object history for shared
+                       structure)
+  Path                  abstract file name: URL, jar: URL, relative
+                       path; Path.currentPath() is (current-path)
+  CharArrayInPort       a string port (open-input-string)
+  TtyInPort             console input with prompt handling; since JLine
+                       was removed it is always the plain implementation
+  CheckConsole          terminal capability detection (DomTerm escape
+                       protocol, ANSI, prompt strings); the jline()
+                       settings survive but nothing consults JLine now
+
+Formatting: gnu.kawa.format.AbstractFormat/GenericFormat dispatch on
+the object's class to a static "writeXxx" method, selected through a
+table.  DisplayFormat (gnu.kawa.functions) registers the Scheme
+writers; the KNode and Picture handlers were removed with their
+packages.
+
+
+12. DIAGNOSTICS AND ERRORS
+==========================
+
+Every compilation has one SourceMessages.  Diagnostics are
+"(file:line:column): severity: message", where severity is one of
+warning / error / fatal.  kawa.repl turns seenErrors() into exit code 1.
+
+At run time Scheme errors are gnu.mapping.WrappedException (a
+RuntimeException carrying the original Throwable and a stack trace
+filtered to Scheme frames), plus gnu.kawa.util.ExitCalled for (exit).
+GenericError is the Scheme-facing mechanism for raising arbitrary
+condition objects; try-catch is kawa.standard.try_catch with
+kawa.standard.Scheme's catch syntax.
+
+Kawa's REPL keeps going after an error; batch compilation (-C) stops at
+the first file with seenErrors().
+
+
+13. BUILD MACHINERY
+===================
+
+build.xml targets (see CHANGELOG section V for the trimmed list):
+
+  build-tools         javac gnu/kawa/util/PreProcess.java and
+                      gnu/kawa/ant/*.java into tools/, then taskdef
+                      xcopy and kawac
+  build-settings      Java feature detection (has-java5..8), classpath
+                      separator, and the pinned preprocess flags
+  select-java-auto    runs PreProcess with the newest matching
+                      %javaN variant
+  preprocess          xcopy kawa/Version.java.in -> kawa/Version.java,
+                      substituting "VERSION" and "JAVA_SOURCE"
+  generate-simplevector-files
+                      runs PreProcess on gnu/lists/PrimVector.template
+                      sixteen times (OBJECT, BIT, BYTE, ... U64)
+  java-classes        javac over the surviving packages
+  lib-scm-classes     kawac kawa/lib/*.scm in three groups
+  slib-scm-classes    kawac gnu/kawa/slib/*.scm
+  jar                 jar with jar-manifest plus META-INF/services
+  kawa.sh / kawa.bat  expand bin/*.in templates
+
+PreProcess is a #ifdef processor over Java source.  Directives live in
+comments so that the file stays compilable when the preprocessor is not
+run:
+
+    /* #ifdef JAVA6 */
+        code for Java 6 and later
+    /* #else */
+    //  the older variant, commented out with //
+    /* #endif */
+
+Known tags are language variants (JAVA2, JAVA5..JAVA9, Android) and
+capabilities (enable:XML, use:java.awt, use:com.sun.net.httpserver,
+use:java.util.regex, SAX2).  In this tree the capability flags are
+pinned OFF, so any leftover XML/AWT/HTTP block is stripped at build
+time even if it is still spelled in the source.
+
+kawac is gnu.kawa.ant.Kawac: it runs kawa.repl with
+--module-static-run -C over a file list, so the .scm libraries become
+class files in the same tree as the Java classes.  Those class files go
+into the jar, which is why the jar can (require <kawa.lib.lists>) with
+no .scm file present.
+
+
+14. WHERE TO ADD THINGS
+=======================
+
+A new primitive that is pure Java:
+
+  1. put the class in gnu/kawa/functions (or gnu/kawa/reflect if it is
+     a reflective operation);
+  2. make it a Procedure (PrimProcedure for a static method, or a
+     small ProcedureN subclass);
+  3. bind it in kawa/lib/prim_imports.scm with (import (only ...))
+     plus an entry in the (export ...) list, or in kawa/lib/*.scm
+     with define + export;
+  4. add the .scm file to build.xml if it is new (but see the rule
+     against new files for this tree).
+
+A new syntax form:
+
+  1. class in kawa/standard extending kawa.lang.Syntax;
+  2. implement rewrite(form, scope) -> Expression;
+  3. bind it in kawa/standard/Scheme's read/compile table or in
+     kawa/lib/prim_imports.scm (define_namespace style), and export.
+
+A new library module:
+
+  (define-library (my thing) (export f) (import (scheme base))
+    (begin (define (f x) x)))
+  in kawa/lib/my/thing.scm, then add it to a kawac group.
+
+Debugging aids that already exist:
+
+  --debug-print-expr        print the module Expression after parsing
+  --debug-print-final-expr  after the pass pipeline
+  --enable-anf              insert ANormalize, with --debug-print-anf
+  -w / GuiConsole           REMOVED in this tree
+  --debug-dump-zip          write compiled interactive classes to a zip
+
+
+15. TOMBSTONES, AND WHAT THEY TOOK WITH THEM
+============================================
+
+Known consequences of the trim, in code terms:
+
+  * gnu.expr.Language.languages now contains only the Scheme entries
+    (scheme, r5rs, r6rs, r7rs).  getInstance("xquery") and friends
+    return null; detect() no longer probes them.
+  * DisplayFormat has no writeKNode and no writePicture; a KNode or
+    Picture cannot even exist here.
+  * ReaderDispatch has no '<' entry; XML data has no reader syntax.
+  * The XML names that used to be re-exported by (kawa base) are
+     gone from both the require list and the export list: make-element,
+    make-attribute, attributes, children, html, unescaped-data,
+    *print-xml-indent*, $xml-*, $resolve-qname$, define-xml-namespace.
+  * base-uri in kawa/lib/misc.scm answers only for the no-node case.
+  * kawa.repl has no --http-*, no --langserver, and --browse-manual
+    can only report that no viewer exists.
+  * TtyInPort always returns the plain port; Shell's JLine hook returns
+    null after a failed Class.forName.
+  * build.xml has no targets for the removed subsystems; the only
+    third-party build dependency left is ant.jar for the build tools.
+
+16. ROBUSTNESS AUDIT (SECOND PASS)
+==================================
+
+This chapter records the second review of the trimmed tree: what was
+examined, what was changed, what was examined and deliberately left
+alone, and which invariants a future patch must not break.  It is a
+lab notebook, not a warranty.
+
+16.1 Scope and method
+---------------------
+
+Reviewed packages, in the order they matter for a compiler:
+
+  gnu/bytecode   class-file and type model
+  gnu/expr       compiler IR, scopes, declarations, literals
+  gnu/mapping    procedures, environments, symbols, Values
+  gnu/text       characters, source positions, error objects
+  gnu/kawa/io    ports, paths, pretty-printer
+  gnu/kawa/functions  arithmetic and formatting primitives
+  kawa/lang      reader-adjacent syntax, macro expansion
+  kawa/standard  module forms, import/export, cond-expand
+  kawa/lib       Scheme-level primitives
+
+Method, in this order:
+
+  1. grep for constructions that fail only at run time, not at
+     compile time: reference comparison of Strings, unchecked
+     parseInt on user data, System.getProperty used without a
+     default, casts of possibly-null values.
+  2. read each hit with its whole enclosing method, then one caller
+     level up, to decide whether the failure is reachable.
+  3. patch only when a wrong input has a defined correct answer
+     (fall back to a default, or raise a Kawa error).
+  4. re-parse every Java file after patching.  There is no javac in
+     the delivery environment; a full parser (javalang, Java 8
+     grammar) is the strongest check available offline.  All 548
+     files parse.
+  5. record rejected candidates here so they are not "fixed" again
+     by accident.
+
+16.2 What was changed, and why it is safe
+-----------------------------------------
+
+  gnu/kawa/io/Path.java
+      userDirPath = FilePath.valueOf(System.getProperty("user.dir", "."))
+      Reachable: JVM started without user.dir (some containers,
+      security managers, native launchers).  Old code: NPE in a
+      static initialiser, so Path could never load.  New code:
+      Path loads and relative files resolve against ".".
+      Contract: userDirPath is never null.
+
+  gnu/mapping/Namespace.java  (toString)
+      prefix != ""  ->  prefix.length() != 0
+      Reachable: any namespace with an empty, non-null prefix.
+      Old code printed a trailing space and an empty prefix; also
+      wrong by Java semantics.  No behaviour change for non-empty
+      prefixes.
+
+  gnu/kawa/io/PrettyWriter.java  (startLogicalBlock)
+      Integer.parseInt of *print-right-margin* / *print-miser-width*
+      is wrapped; fallback 80 / -1.
+      Reachable: (set! *print-right-margin* #f) or any non-number.
+      Old code: NumberFormatException escapes from print, usually
+      while printing an error message, hiding the original error.
+      Contract: formatting parameters are hints, never fatal.
+
+  kawa/standard/IfFeature.java
+      System.getProperty("os.name", "") and ("os.arch", "")
+      Reachable: exotic JVM/OS combinations.  Old code: NPE while
+      building the core feature list, i.e. (cond-expand) itself
+      fails.  New code: no OS/arch features, everything else works.
+
+  build.xml
+      jar depends="classes, script-factory-scheme"; jar target also
+      does mkdir ${dist.dir}/lib before packing.
+      Reachable: "ant jar" on a clean checkout.  Old code had two
+      failures: no classes to pack (or stale ones), and no lib
+      directory for the output file.  Ant runs each target once, so
+      "ant" still compiles once.
+
+16.3 Examined and rejected
+--------------------------
+
+These look like bugs to a scanner but are not patched, for the
+reason given.  Do not "fix" them without reading the callers.
+
+  * gnu/mapping/CallContext.getRestPlainList: "if (false) // FIXME
+    matchError(...)".  The branch is upstream-dead.  Enabling it
+    would reject calls that currently succeed; the keyword bookkeeping
+    it refers to is done by the caller (checkN / applyN).  A real fix
+    needs an argument-count redesign, i.e. new API.
+
+  * gnu/kawa/io/CharArrayInPort.reset: "if (false/*FIXME*/ ...)".
+    The string-fragment mark/reset path was never finished; the
+    else branch delegates to super.reset(), which is correct for
+    the buffer actually used.  Enabling the dead branch would
+    corrupt pos/limit for sub-ports.
+
+  * gnu/mapping/Values.print: "boolean readable = true; // FIXME".
+    The value is always printed as #<values ...>, which is
+    unreadable by design; the flag has no second setting.  Removing
+    the flag is cosmetic, not a fix.
+
+  * kawa/lib/vectors.scm string->vector: "FIXME not handling
+    surrogates".  The loop copies UTF-16 code units and the result
+    length is end-start, so surrogate pairs are preserved as pairs.
+    The only edge is start/end splitting a pair, which is the same
+    edge Java's substring has; no change.
+
+  * gnu.mapping.Promise.getValue and gnu.kawa.io.QueueReader.read
+    swallow InterruptedException and wait again.  This is a
+    cancellability decision, not a typo: honouring the interrupt
+    requires either throwing (API change) or returning a partial
+    result (protocol change).  Documented in USER-MANUAL 11.6.
+
+  * Empty catch blocks in reflection paths (SlotGet, CompileReflect,
+    ClassMemberLocation) are deliberate "try the next accessor"
+    logic.  Adding logging would turn normal fallback into noise.
+
+  * Telnet.main parses args[1] with Integer.parseInt and no catch.
+    It is a standalone debugging CLI, not part of the compiler or
+    the library; a stack trace there is acceptable.
+
+16.4 Invariants a patch must preserve
+-------------------------------------
+
+  1. CallContext accounting.  count is the number of supplied
+     arguments; next is the cursor.  getRestArgsList(next) may only
+     be called after keyword processing is finished or before it
+     starts.  Anything that changes next must also change
+     firstKeyword/numKeywords consistently.
+
+  2. Path defaulting.  Path.pathLocation is a ThreadLocal whose
+     initial value is userDirPath.  Do not replace it with
+     System.getProperty("user.dir") at use sites; that reintroduces
+     null and loses thread inheritability.
+
+  3. Namespace name/prefix.  prefix may be null; empty string means
+     "none".  Symbol lookup keys are "prefix -> name" only when the
+     prefix is non-empty.
+
+  4. Compiler phases.  Each phase may assume the previous one
+     finished: macro expansion -> reference resolution -> type
+     inference (optional) -> class generation.  A phase that walks
+     Expression trees must handle QuoteExp, LambdaExp, ApplyExp,
+     IfExp, BeginExp, SetExp, LetExp, and must call
+     exp.accept(visitor) rather than switching on class names it
+     knows.
+
+  5. Module state.  A ModuleInfo may be reused only after its
+     ClassType is complete; loading is idempotent through
+     ModuleManager.  Do not add eager class generation to a path
+     that may run before the module's exports are known.
+
+  6. Ports.  InPort is a Reader; OutPort is an Appendable/Writer.
+     Closing an OutPort flushes; closing an InPort never closes
+     System.in unless it owns it.  PrettyWriter may buffer, so a
+     diagnostic must flush before exit.
+
+  7. Literal types.  A QuoteExp carries a value whose type must be
+     assignable to the declared type of its context.  The misc.scm
+     failure ("cannot convert literal <null> to Type path") came
+     from violating this invariant; the fix moved the #!null branch
+     out of the typed let, not from the type system.
+
+16.5 How to repeat this audit
+-----------------------------
+
+  # constructions that fail late
+  grep -rn 'System.getProperty(' gnu kawa
+  grep -rn '== "' --include=*.java gnu kawa
+  grep -rn 'Integer.parseInt' --include=*.java gnu kawa
+
+  # dead branches and swallowed exceptions
+  grep -rn 'if (false' --include=*.java gnu kawa
+  grep -rn 'catch .*{ *}' --include=*.java gnu kawa
+
+  # syntax check without a JDK (javalang, Java 8 grammar)
+  python3 -c 'import javalang,sys; [javalang.parse.parse(open(f).read()) for f in sys.argv[1:]]' $(find gnu kawa -name '*.java')
+
+A hit is a candidate, not a defect.  The decision procedure is 16.1:
+read the method, read one caller, ask what the correct answer is for
+the bad input, and only then patch.  If the answer requires a new
+class, a new module, or a new protocol, it is out of scope here.
+
+16.6 Residual risk
+------------------
+
+  * No compiler or ant was available while producing this tree; the
+    548-file parse is syntactic, not semantic.  The user's JDK 21 +
+    ant run remains the authoritative check.
+  * The Scheme libraries (kawa/lib, gnu/kawa/slib) were compiled by
+    kawac on the user's machine only up to the batches already
+    reported; the later batches (quaternions, pprint, rotations,
+    srfi 197/253, and gnu/kawa/slib) are untested here.
+  * Reflection paths that used to reach deleted classes were cut,
+    but reflection can still fail at run time by design; the failure
+    is now a normal Kawa error, not a NoClassDefFoundError.
+
+17. RETIRED PAPERS AND OPEN ITEMS
+=================================
+
+The source tree ends up with two kinds of paper: documents that
+describe the tree as it is now, and documents that describe upstream
+Kawa as it was.  Mixing them is how a maintainer ends up following
+instructions for a build system that no longer exists.  This chapter
+records the split, the exact renames, and the few open items that
+survived the trim.
+
+17.1 Inventory
+--------------
+
+Current, and authoritative for this tree:
+
+  README.md          orientation, build commands, reading order
+  CHANGELOG          every deletion and every patch, plain text
+  USER-MANUAL        build, run, compile, limitations, robustness
+  INTERNAL-MANUAL    this file: packages, phases, run-time, audit
+
+Retired at the second pass (2026-11-30), by git mv so that rename
+detection keeps the history attached:
+
+  TODO      -> TODO.old
+  NEWS      -> NEWS.old
+  ANNOUNCE  -> ANNOUNCE.old
+  INSTALL   -> INSTALL.old
+
+Already retired earlier:
+
+  ChangeLog (per directory) -> ChangeLog.old
+  ChangeLog.invoke          -> ChangeLog.old.invoke
+
+Kept unchanged on purpose:
+
+  COPYING     the license.  Not history; it is the terms.
+  AUTHORS     upstream authorship.  Removing it would break the
+              attribution chain that the license and the manual rely on.
+  README.md   rewritten for this tree, so it is current.
+
+17.2 What each retired file was, and what replaces it
+-----------------------------------------------------
+
+  TODO.old
+    Upstream's wish list, formerly pruned by hand.  Its bulk is about
+    JEmacs, BRL/KRL, XQuery/XML, servlets, Swing/DomTerm and other
+    subsystems that no longer exist here; following it would send a
+    maintainer looking for files that were deleted.  It is frozen
+    verbatim, including the "Items specific to this trimmed tree"
+    section added during the trim.  Those specific items are restated
+    in 17.3 below, so the actionable content is not lost.
+
+  NEWS.old
+    One line: "See http://www.gnu.org/software/kawa/news.html."  It
+    cannot describe this tree, and the URL describes upstream releases.
+    Superseded by CHANGELOG, which is dated and local.
+
+  ANNOUNCE.old
+    The Kawa 1.6.1 announcement, with cygnus.com and ftp URLs from
+    the 1990s.  Of historical interest only; every URL in it is dead
+    or points at a different project.  Superseded by README.md and
+    CHANGELOG.
+
+  INSTALL.old
+    Twelve lines telling the reader to consult doc/kawa.texi and the
+    online Installation chapter.  doc/ was removed with the
+    documentation tree, so the file's only instruction cannot be
+    followed.  Superseded by USER-MANUAL section 2 (BUILD), which is
+    written against the build.xml in this tree.
+
+17.3 Open items that remain valid
+---------------------------------
+
+These were extracted from TODO.old so that freezing the file does not
+hide real work.  None of them is a request to add a class or a module;
+all are patches to existing files, or decisions.
+
+  1. kawa.repl still advertises -w (GUI window) in printOptions, while
+     the GUI classes are gone.  Either drop the option text or make
+     -w fail with a clearer message than ClassNotFoundException.
+     Current behaviour: it fails through the removed-viewer path.
+
+  2. startJfxConsole(), startGuiConsole("swing") and the "javafx"
+     branch of browseManual are dead reflection; they can only throw
+     ClassNotFoundException.  Kept to keep the diff small, not for use.
+
+  3. base-uri in kawa/lib/misc.scm answers only for the "no node"
+     case.  A real implementation would need the KNode base-URI
+     protocol, which was removed with gnu.kawa.xml.
+
+  4. Language.detect keeps the generic "kawa:LANG" escape hatch, but
+     the language table holds only scheme/r5rs/r6rs/r7rs.  Any other
+     language silently yields null; callers must not assume a
+     non-null result.
+
+  5. Complex, RatNum and Quaternion inherit Numeric.equals (value
+     equality) but define no hashCode.  Two numerically equal
+     instances can hash differently, so Java collections keyed by
+     them can miss.  A fix needs a hash consistent across the whole
+     numeric tower (IntNum, DFloNum, RatNum, Complex, Quantity), not a
+     per-class method.
+
+  6. Promise.getValue and QueueReader.read catch InterruptedException
+     and wait again.  A thread blocked there cannot be cancelled by
+     interrupt.  Fixing it means deciding whether the operation is
+     cancellable; that is an API/protocol decision, documented for
+     users in USER-MANUAL 11.6.
+
+17.4 Why rename instead of delete
+---------------------------------
+
+Three reasons, in order of weight:
+
+  1. Provenance.  This tree is a derivative of a specific upstream
+     commit.  A reviewer must be able to see what the original papers
+     said, otherwise "why is this gone?" has no answer in the
+     repository.
+  2. Attribution.  ANNOUNCE and AUTHORS name the people and the
+     project the code came from; COPYING depends on that chain.
+  3. Archaeology.  A .old file is a fixed reference point.  Editing it
+     would destroy the ability to diff later against upstream.
+
+Deleting them would satisfy tidiness and lose all three.
+
+17.5 The rule going forward
+---------------------------
+
+  * A file ending in .old is never edited.  It is a snapshot.
+  * If an item in a .old file becomes real work, restate it in an
+     active document with a date and a reason, as 17.3 does; do not
+     resurrect the old file as a task list.
+  * New documentation goes into CHANGELOG (changes), USER-MANUAL
+     (use), or INTERNAL-MANUAL (structure).  There is no active TODO
+     file in this tree by design.
+  * Nothing in build.xml, the Java sources or the Scheme sources
+     reads these papers; renaming them cannot affect the build.
+
+17.6 Git note
+-------------
+
+The four renames were done with git mv in one commit.  `git log
+--follow TODO.old` still shows the upstream history of TODO; the same
+holds for NEWS.old, ANNOUNCE.old and INSTALL.old.  A plain `git diff`
+against the previous commit shows only the rename, because the
+contents were not touched.
+
+-- end of INTERNAL-MANUAL --
+
+

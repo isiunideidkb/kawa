@@ -305,7 +305,7 @@ public class Namespace
     StringBuilder sbuf = new StringBuilder("#,(namespace \"");
     sbuf.append(name);
     sbuf.append('\"');
-    if (prefix != null && prefix != "")
+    if (prefix != null && prefix.length() != 0)
       {
         sbuf.append(' ');
         sbuf.append(prefix);

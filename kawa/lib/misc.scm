@@ -139,10 +139,14 @@
   eager)
 
 (define (base-uri #!optional (node #!null))
-  (let ((uri (if (eq? node #!null)
-		 (gnu.kawa.io.Path:currentPath)
-		 ((as <gnu.kawa.xml.KNode> node):baseURI))))
-    (if (eq? uri #!void) #f uri)))
+  ;; XML/KNode support has been removed from this build, so only the
+  ;; current-directory case is supported.  Keep the #!null out of the
+  ;; let binding: with node absent the branch below is not taken anyway,
+  ;; and mixing <null> into a Path-typed binding is a compile-time error.
+  (if (eq? node #!null)
+      (let ((uri (gnu.kawa.io.Path:currentPath)))
+        (if (eq? uri #!void) #f uri))
+      #f))
 
 #|
 (define (identity-function x)

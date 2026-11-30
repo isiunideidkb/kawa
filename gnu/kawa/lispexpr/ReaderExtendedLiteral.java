@@ -8,7 +8,6 @@ import gnu.lists.*;
 import gnu.expr.*;
 import gnu.text.*;
 import java.io.*;
-import gnu.xml.XName; // FIXME - not available if --disable-xml
 
 public class ReaderExtendedLiteral extends ReaderConstituent {
     static final Symbol qstringSymbol = Symbol.valueOf("$string$");
@@ -372,13 +371,24 @@ public class ReaderExtendedLiteral extends ReaderConstituent {
           }
     }
 
+    /** Minimal stand-in for the XML-name predicate from gnu.xml.XName,
+     *  kept local so that the Scheme reader no longer depends on gnu.xml. */
+    private static boolean isNameStart(int ch) {
+        return Character.isLetter(ch) || ch == '_' || ch == ':';
+    }
+
+    private static boolean isNamePart(int ch) {
+        return isNameStart(ch) || Character.isDigit(ch)
+            || ch == '-' || ch == '.' || ch == '\u00b7';
+    }
+
     private int scanTag(LispReader reader, int next)
         throws IOException, SyntaxException {
-        if (XName.isNameStart(next)) {
+        if (isNameStart(next)) {
             for (;;) {
                 reader.tokenBufferAppend(next);
                 next = reader.read();
-                if (! XName.isNamePart(next)) {
+                if (! isNamePart(next)) {
                     break;
                 }
             }

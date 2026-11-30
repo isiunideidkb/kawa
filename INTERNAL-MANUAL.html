@@ -1,0 +1,2682 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+<title>Kawa (Scheme-only) INTERNAL MANUAL</title>
+<style type="text/css">
+body {
+  margin: 8px;
+  padding: 0;
+  background: #ffffff;
+  color: #000000;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 12pt;
+  line-height: 1.25;
+}
+#frame, #content {
+  width: 88%;
+  margin: 0 auto;
+  padding: 0;
+  background: #ffffff;
+  border: 0;
+}
+#banner {
+  border-bottom: 2px solid #000000;
+  margin: 0 0 10px 0;
+  padding: 0 0 4px 0;
+}
+#banner .kicker {
+  font-size: 9pt;
+  color: #000000;
+}
+#banner h1 {
+  font-size: 18pt;
+  font-weight: bold;
+  color: #000000;
+  margin: 4px 0;
+  border: 0;
+}
+#banner .sub {
+  font-size: 11pt;
+  color: #000000;
+  font-style: italic;
+}
+h2 {
+  font-size: 14pt;
+  color: #000000;
+  border-bottom: 1px solid #000000;
+  margin: 18px 0 6px 0;
+  padding-bottom: 2px;
+}
+h3 {
+  font-size: 12pt;
+  color: #000000;
+  margin: 12px 0 4px 0;
+}
+p { margin: 6px 0; text-align: left; }
+ul, ol { margin: 4px 0 4px 24px; padding: 0; }
+li { margin: 2px 0; }
+a { color: #0000ee; text-decoration: underline; }
+a:visited { color: #551a8b; }
+code {
+  font-family: "Courier New", Courier, monospace;
+  font-size: 10pt;
+  background: #eeeeee;
+}
+pre {
+  font-family: "Courier New", Courier, monospace;
+  font-size: 10pt;
+  background: #eeeeee;
+  border: 1px solid #000000;
+  padding: 4px;
+  line-height: 1.15;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 10pt;
+}
+th, td {
+  border: 1px solid #000000;
+  padding: 2px 4px;
+  vertical-align: top;
+  text-align: left;
+}
+th { background: #cccccc; }
+table.meta { width: auto; border-collapse: collapse; }
+table.meta th, table.meta td {
+  border: 0;
+  padding: 2px 10px 2px 0;
+  background: #ffffff;
+}
+.toc {
+  border: 1px solid #000000;
+  padding: 4px 10px;
+  margin: 0 0 14px 0;
+}
+.toc h2 { border: 0; margin: 0 0 4px 0; font-size: 13pt; }
+.note, .warn {
+  border: 1px solid #000000;
+  background: #eeeeee;
+  padding: 4px 6px;
+  margin: 8px 0;
+  font-size: 10pt;
+}
+.small, .names { font-size: 9pt; }
+#footer {
+  width: 88%;
+  margin: 12px auto 0 auto;
+  padding: 4px 0 0 0;
+  border-top: 1px solid #000000;
+  color: #000000;
+  font-size: 9pt;
+  text-align: center;
+}
+</style>
+</head>
+<body>
+<div id="banner">
+<h1>Kawa (Scheme-only) INTERNAL MANUAL</h1>
+<p class="sub">Architecture, compiler internals, package contracts, and audit register</p>
+</div>
+<div id="content">
+
+<table class="meta">
+<tr><th>Document</th><td>INTERNAL-MANUAL.html &#8212; source-level architecture</td></tr>
+<tr><th>Applies to</th><td>Kawa 3.1.1, Scheme-only trimmed tree</td></tr>
+<tr><th>Audience</th><td>people who must patch the compiler, reader, run-time, or build</td></tr>
+<tr><th>Rule</th><td><code>gnu.*</code> is the library layer; <code>kawa.*</code> is the application layer; dependencies point downward only</td></tr>
+<tr><th>Format</th><td>single-file XHTML 1.1, CSS 2.0, no JavaScript</td></tr>
+</table>
+
+
+<div class="toc">
+<h2>Contents</h2>
+<ol>
+<li><a href="#map">The map: two layers and one dependency rule</a></li>
+<li><a href="#packages">Package inventory and ownership</a></li>
+<li><a href="#bytecode">gnu.bytecode: the class-file back end</a></li>
+<li><a href="#expr">gnu.expr: the generic compiler</a></li>
+<li><a href="#reader">Reading: gnu.kawa.lispexpr and gnu.text</a></li>
+<li><a href="#mapping">gnu.mapping: procedures, calls, environments</a></li>
+<li><a href="#lists">gnu.lists: sequences and storage</a></li>
+<li><a href="#math">gnu.math: the numeric tower</a></li>
+<li><a href="#io">gnu.kawa.io and gnu.text: ports, paths, diagnostics</a></li>
+<li><a href="#functions">gnu.kawa.functions, reflect, format, util, ant</a></li>
+<li><a href="#kawa-lang">kawa.lang and kawa.standard: Scheme on top</a></li>
+<li><a href="#lib">kawa.lib and gnu.kawa.slib</a></li>
+<li><a href="#flows">Seven end-to-end flows</a></li>
+<li><a href="#module-class">Modules, classes, and name mangling</a></li>
+<li><a href="#build">Build machinery in detail</a></li>
+<li><a href="#extend">Where to add things, without new files</a></li>
+<li><a href="#tombstones">Tombstones: what the trim took</a></li>
+<li><a href="#bugs">Bug register and the robustness audit</a></li>
+<li><a href="#open">Open items and the frozen TODO</a></li>
+<li><a href="#appendix-a">Appendix A: complete class index</a></li>
+<li><a href="#appendix-b">Appendix B: library surface</a></li>
+<li><a href="#appendix-c">Appendix C: build targets and error catalog</a></li>
+</ol>
+</div>
+
+
+<h2 id="map">1. The map: two layers and one dependency rule</h2>
+
+<p>Every source file belongs to exactly one of two worlds.  The split is
+architectural, not a naming convention.</p>
+
+<pre class="diagram">+--------------------------------------------------------------------------------+
+|                            kawa.*  (application layer)                          |
+|                                                                                |
+|   kawa.repl / kawa.Shell / kawa.Telnet      command line, REPL, telnet server   |
+|   kawa.lang                                translator, macros, syntax objects   |
+|   kawa.standard                            Scheme syntax and module forms      |
+|   kawa.lib                                 Scheme library, mostly .scm          |
++---------------------------------------^----------------------------------------+
+                                        |  uses
++---------------------------------------+----------------------------------------+
+|                            gnu.*  (library layer)                              |
+|                                                                                |
+|   gnu.expr          generic Lisp compiler: Language, Compilation, IR, passes    |
+|   gnu.bytecode      JVM class-file emitter: Type, ClassType, Method, CodeAttr   |
+|   gnu.mapping       Lisp object model: Procedure, CallContext, Symbol, Location |
+|   gnu.lists         sequences: LList, Pair, FVector, arrays, Consumer           |
+|   gnu.math          numeric tower: IntNum, RatNum, RealNum, Complex, Quantity   |
+|   gnu.text          characters, source positions, diagnostics                  |
+|   gnu.kawa.io       ports and paths                                            |
+|   gnu.kawa.lispexpr the Lisp/Scheme reader                                     |
+|   gnu.kawa.functions/reflect/format/util/ant   primitives and support          |
++--------------------------------------------------------------------------------+
+                                        ^
+                                        |  gnu.* never imports kawa.*
+                                        +--- enforced by reading imports, not by a tool
+</pre>
+
+<p>The lower layer is reusable: <code>gnu.expr</code> compiles a
+Lisp-family language and does not know what <code>define</code> means;
+<code>gnu.bytecode</code> emits JVM class files and knows nothing about
+Scheme.  The upper layer supplies meaning: syntax, modules, library
+procedures, and the command line.</p>
+
+<p>Dependencies flow downward only.  If you find an import of
+<code>kawa.*</code> inside <code>gnu.*</code>, it is either a historical
+wart or a bug.  A patch that needs the upper layer in the lower layer is
+usually a sign that the feature belongs in <code>kawa.standard</code> or
+<code>kawa.lang</code> instead.</p>
+
+<h3>1.1 Source size</h3>
+<p>548 Java files, plus 95 Scheme library files.  The heavy packages are
+<code>gnu.expr</code> (77 Java files), <code>gnu.bytecode</code> (60),
+<code>gnu.kawa.functions</code> (58), <code>gnu.mapping</code> (57),
+<code>gnu.lists</code> (55), <code>kawa.standard</code> (46),
+<code>kawa.lang</code> (33), <code>gnu.math</code> (31),
+<code>gnu.kawa.reflect</code> (28), <code>gnu.kawa.lispexpr</code> (27),
+<code>gnu.kawa.io</code> (19), <code>gnu.kawa.util</code> (18),
+<code>gnu.kawa.format</code> (13), <code>gnu.text</code> (12),
+<code>gnu.kawa.ant</code> (5), and the root <code>kawa</code> package (8).
+Counts are of <code>*.java</code> in the immediate directory, not recursive.</p>
+
+
+<h2 id="packages">2. Package inventory and ownership</h2>
+
+<p>The table is the contract: who owns what, and how many files implement
+it.  The "key types" column is a reading aid, not a complete list; Appendix
+A lists every public type in every package.</p>
+
+<table class="grid">
+<thead><tr><th>Package</th><th>Files</th><th>Owns</th><th>Key types</th></tr></thead>
+<tbody>
+<tr><td><code>gnu.bytecode</code></td><td>60</td><td>JVM class-file model and emitter</td><td>ClassType, Method, Field, CodeAttr, ConstantPool, Type, StackMap, Label, Scope, Variable</td></tr>
+<tr><td><code>gnu.expr</code></td><td>77</td><td>generic compiler, IR, passes, modules</td><td>Language, Compilation, Expression, Declaration, LambdaExp, ModuleExp, ApplyExp, Target family</td></tr>
+<tr><td><code>gnu.lists</code></td><td>55</td><td>sequence abstraction and storage</td><td>Sequence, LList, Pair, FVector, PrimVector, CharBuffer, Consumer, arrays</td></tr>
+<tr><td><code>gnu.mapping</code></td><td>57</td><td>procedure and environment model</td><td>Procedure, MethodProc, CallContext, ArgList, Symbol, Namespace, Location, Values</td></tr>
+<tr><td><code>gnu.math</code></td><td>31</td><td>numeric tower</td><td>Numeric, IntNum, RatNum, RealNum, DFloNum, Complex, Quantity, Unit, MPN</td></tr>
+<tr><td><code>gnu.text</code></td><td>12</td><td>characters, lexing, diagnostics</td><td>Char, Lexer, SourceMessages, SourceError, SyntaxException, StringCursor</td></tr>
+<tr><td><code>gnu.kawa.lispexpr</code></td><td>27</td><td>Lisp/Scheme reader</td><td>LispReader, ReadTable, ReaderDispatch, ReaderQuote, ReaderVector, LispLanguage</td></tr>
+<tr><td><code>gnu.kawa.io</code></td><td>19</td><td>ports, paths, console</td><td>InPort, OutPort, Binary ports, Path, FilePath, URIPath, TtyInPort, CheckConsole</td></tr>
+<tr><td><code>gnu.kawa.functions</code></td><td>58</td><td>Scheme primitives in Java</td><td>AddOp, MultiplyOp, Apply, Display, Write, Format, ArrayRef, Convert, ParseFormat</td></tr>
+<tr><td><code>gnu.kawa.reflect</code></td><td>28</td><td>Java reflection bridge</td><td>Invoke, SlotGet, SlotSet, ClassMethods, InstanceOf, TypeProxy, FieldLocation</td></tr>
+<tr><td><code>gnu.kawa.format</code></td><td>13</td><td>output formatting framework</td><td>AbstractFormat, GenericFormat, CompoundFormat, IntegerFormat, LiteralFormat</td></tr>
+<tr><td><code>gnu.kawa.util</code></td><td>18</td><td>utilities and build helper</td><td>PreProcess, GeneralHashTable, WeakHashTable, IntHashTable, Signals, ExitCalled</td></tr>
+<tr><td><code>gnu.kawa.ant</code></td><td>5</td><td>Ant tasks</td><td>Kawac, XCopy, PreProcess driver</td></tr>
+<tr><td><code>kawa.lang</code></td><td>33</td><td>translator and macro machinery</td><td>Translator, Syntax, SyntaxForm, SyntaxRules, SyntaxCase, Lambda, Quote, Pattern</td></tr>
+<tr><td><code>kawa.standard</code></td><td>46</td><td>Scheme syntax and module forms</td><td>Scheme, SchemeCompilation, define, let, lambda, try_catch, require, import</td></tr>
+<tr><td><code>kawa.lib</code></td><td>1 + 95 scm</td><td>Scheme library</td><td>package-info.java plus kawa/lib/**/*.scm</td></tr>
+<tr><td><code>kawa (root)</code></td><td>8</td><td>command line and REPL</td><td>repl, Shell, Telnet, TelnetRepl, SourceType</td></tr>
+</tbody></table>
+
+<h3>2.1 Who calls whom</h3>
+
+<pre class="diagram">kawa.repl
+  +-- Language.getInstance("scheme")        gnu.expr.Language
+  +-- Compilation / ModuleManager           gnu.expr
+  +-- Shell                                 kawa.Shell
+  +-- TelnetRepl                            kawa.TelnetRepl
+        |
+        v
+kawa.lang.Translator  ---- creates ---->  gnu.expr.Expression
+  |  uses Syntax/SyntaxRules                |
+  |  uses Reader (gnu.kawa.lispexpr)        +--> gnu.expr.Compilation
+  |                                         |      passes -> LambdaExp/ModuleExp
+  v                                         v
+kawa.standard.Scheme  ---- installs ---->  gnu.expr.Language
+  |  syntax classes                         |
+  v                                         v
+kawa.lib.*.scm  ---- compiled by ---->  gnu.expr + gnu.bytecode
+                                               |
+                                               v
+                                       gnu.bytecode.ClassType / CodeAttr
+                                               |
+                                               v
+                                          .class bytes
+</pre>
+
+<p>Read this diagram as a call graph, not a file tree.  The translator
+creates IR; the compiler transforms IR; the back end writes bytes.  The
+reader is upstream of all of it and has no dependency on the compiler.</p>
+
+
+<h2 id="bytecode">3. gnu.bytecode: the class-file back end</h2>
+
+<p>This package is a small, self-contained JVM assembler.  It does not parse
+Java source and it does not know about Scheme; it knows types, methods,
+fields, instructions, constant-pool entries, attributes, and stack-map
+frames.</p>
+
+<h3>3.1 Type model</h3>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Represents</th><th>Important operations</th></tr></thead>
+<tbody>
+<tr><td><code>Type</code></td><td>abstract JVM type</td><td><code>getSignature</code>, <code>sizeof</code>, <code>isSubtype</code>, <code>getRawType</code></td></tr>
+<tr><td><code>PrimType</code></td><td>boolean, byte, char, short, int, long, float, double, void</td><td>boxing/unboxing names, stack size</td></tr>
+<tr><td><code>ObjectType</code></td><td>class or interface reference</td><td><code>getInternalName</code>, <code>isInterface</code>, assignability</td></tr>
+<tr><td><code>ArrayType</code></td><td>one-dimensional array of a component type</td><td><code>getComponentType</code>, <code>getSignature</code></td></tr>
+<tr><td><code>ClassType</code></td><td>a class being emitted or read</td><td>fields, methods, superclass, interfaces, constants, <code>writeToFile</code></td></tr>
+<tr><td><code>ParameterizedType</code>, <code>TypeVariable</code></td><td>generic signatures</td><td>signature attributes only; erased at bytecode level</td></tr>
+<tr><td><code>Method</code>, <code>Field</code></td><td>members</td><td>name, descriptor, access flags, attributes, constant value</td></tr>
+<tr><td><code>CodeAttr</code></td><td>a method body</td><td>emit instructions, labels, local variables, max stack/locals, stack maps</td></tr>
+<tr><td><code>ConstantPool</code></td><td>the class constant pool</td><td>interned entries; index stability</td></tr>
+<tr><td><code>Label</code>, <code>Fixup</code></td><td>branch and constant-pool fixups</td><td>resolve after code layout</td></tr>
+<tr><td><code>Scope</code>, <code>Variable</code></td><td>lexical ranges and local slots</td><td>slot allocation, live ranges, debug tables</td></tr>
+<tr><td><code>StackMap</code>, <code>StackMapTableAttr</code></td><td>verification frames for Java 7+</td><td>compute frame at branch targets and exception handlers</td></tr>
+<tr><td><code>AttrContainer</code> and <code>*Attr</code></td><td>class/method/field attributes</td><td>Code, LineNumberTable, LocalVariableTable, Signature, Exceptions, InnerClasses, annotations</td></tr>
+</tbody>
+</table>
+
+<h3>3.2 Emission pipeline</h3>
+
+<pre class="diagram">source types (from gnu.expr)
+        |
+        v
+ClassType.addField / addMethod        allocate members, descriptors
+        |
+        v
+Method.startCode / CodeAttr           choose max_stack, max_locals, local slots
+        |
+        v
+emitXxx instructions                  push constants, load/store, invoke, branch
+        |
+        v
+Label fixups                          resolve offsets after all code is emitted
+        |
+        v
+StackMap computation                  frames at branch targets and handlers
+        |
+        v
+attributes + constant pool            serialize to DataOutputStream
+        |
+        v
+.class bytes                          writeToFile / writeToStream
+</pre>
+
+<h3>3.3 Invariants a patch must not break</h3>
+
+<ol>
+<li><b>Constant pool identity.</b> Equal entries are interned; indices are
+assigned once.  Adding an entry after code emission invalidates nothing
+because instructions store symbolic references and resolve at write time;
+do not try to patch raw indices.</li>
+<li><b>Stack discipline.</b> Every <code>emitXxx</code> must leave the
+operand stack in the state its name promises.  <code>CodeAttr</code>
+tracks <code>stack</code> depth for <code>max_stack</code>, but it does not
+type-check; a wrong emit produces a verifier error, not a compile error.</li>
+<li><b>Local slots.</b> <code>Scope</code>/<code>Variable</code> allocate
+slots and may reuse them after the live range ends.  A debugger expects
+<code>LocalVariableTable</code> ranges to match; a wrong range is not fatal
+but misleads.</li>
+<li><b>Stack maps.</b> Modern JVMs verify frames.  A branch target or
+exception handler without a frame fails at class load with
+<code>VerifyError</code>.  The compiler must call
+<code>CodeAttr.setStackMapTable</code> or let <code>Method</code> compute
+it; do not emit raw branches around it.</li>
+<li><b>Signatures.</b> Generic types are erased; <code>Signature</code>
+attributes are metadata only.  A wrong signature does not change
+execution, but breaks reflection and javac interop.</li>
+</ol>
+
+<h3>3.4 Reading existing classes</h3>
+
+<p><code>ClassType</code> can also read a <code>.class</code> file
+(<code>readClassType</code>) and expose fields and methods without loading
+the class.  The compiler uses this for imports: it can resolve a Java
+member from the classpath without initializing the class.  The same code
+path feeds <code>gnu.kawa.reflect</code>.</p>
+
+
+<h2 id="expr">4. gnu.expr: the generic compiler</h2>
+
+<p><code>gnu.expr</code> is the heart.  It has four separable machines:
+the <b>language registry</b>, the <b>compilation state</b>, the
+<b>IR</b>, and the <b>passes</b>.  Understanding the state numbers is the
+shortest path to understanding the compiler.</p>
+
+<h3>4.1 The language registry</h3>
+
+<p><code>Language</code> is an abstract class; a concrete language
+(<code>kawa.standard.Scheme</code>, and historically others) registers a
+name, a reader, a syntax table, and a set of options.  A
+<code>Compilation</code> is created by <code>Language.getCompilation</code>;
+it owns the current <code>Lexer</code>, <code>NameLookup</code>,
+<code>ModuleManager</code>, and output <code>ClassType</code>.  The registry
+is deliberately small: no parsing, no code generation, only policy.</p>
+
+<h3>4.2 Compilation states</h3>
+
+<p><code>Compilation</code> advances a state machine.  The numeric order is
+the contract that passes rely on; a pass that needs a later state cannot
+run earlier.</p>
+
+<table class="grid">
+<thead><tr><th>State</th><th>Value</th><th>Meaning</th><th>What is legal here</th></tr></thead>
+<tbody>
+<tr><td>PARSE</td><td>0</td><td>source forms are being read</td><td>adds expressions to the module; no analysis done</td></tr>
+<tr><td>MACROEXPAND</td><td>1</td><td>macros may expand</td><td>syntax transformers run; new forms appear</td></tr>
+<tr><td>ANALYZE</td><td>2</td><td>names and types are being resolved</td><td>ReferenceExp resolves; declarations created</td></tr>
+<tr><td>TYPE</td><td>3</td><td>types are inferred/checked</td><td>type fields are stable</td></tr>
+<tr><td>ALLOCATE</td><td>4</td><td>storage is allocated</td><td>lexical slots, frames, literals</td></tr>
+<tr><td>ANALYZE_ONLY</td><td>5</td><td>analysis complete, no code wanted</td><td>used for macro helpers and dry runs</td></tr>
+<tr><td>CLASS_GEN</td><td>6</td><td>class files are being emitted</td><td>no new declarations</td></tr>
+<tr><td>METHOD_GEN</td><td>7</td><td>method bodies are being emitted</td><td>bytecode only</td></tr>
+<tr><td>FINAL</td><td>8</td><td>done</td><td>no more IR changes</td></tr>
+</tbody></table>
+
+<h3>4.3 The IR</h3>
+
+<p>Every node is an <code>Expression</code>.  Nodes are mutable until
+<code>ALLOCATE</code>; after that, rewriting is a bug unless a pass
+explicitly owns the node.</p>
+
+<table class="grid">
+<thead><tr><th>Node</th><th>Shape</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>QuoteExp</code></td><td>constant + <code>Type</code></td><td>literal; may be a <code>ProcConstant</code> or class constant</td></tr>
+<tr><td><code>ReferenceExp</code></td><td>name + binding + flag</td><td>variable reference; resolves to <code>Declaration</code> or a dynamic lookup</td></tr>
+<tr><td><code>SetExp</code></td><td>lvalue + rhs</td><td>assignment; may become a setter call</td></tr>
+<tr><td><code>IfExp</code></td><td>test, then, else</td><td>conditional; both branches produce the same type or <code>Values</code></td></tr>
+<tr><td><code>BeginExp</code></td><td>array of expressions</td><td>sequencing; last value is the result</td></tr>
+<tr><td><code>LetExp</code>, <code>LetExp.Body</code></td><td>bindings + body</td><td>lexical scope; inits are evaluated before bindings</td></tr>
+<tr><td><code>FluidLetExp</code></td><td>bindings + body</td><td>dynamic binding with save/restore</td></tr>
+<tr><td><code>LambdaExp</code></td><td>formals, body, name, class</td><td>procedure; becomes a generated class or a method</td></tr>
+<tr><td><code>ModuleExp</code></td><td>body, exports, class</td><td>a source file; becomes a class with a static/instance entry point</td></tr>
+<tr><td><code>ApplyExp</code></td><td>function + args + type</td><td>call; may inline, may become a primitive, may stay virtual</td></tr>
+<tr><td><code>TryExp</code></td><td>body, handlers, finally</td><td>exception regions; handlers bind condition objects</td></tr>
+<tr><td><code>SynchronizedExp</code></td><td>monitor + body</td><td>monitorenter/exit with a compiler-generated finally</td></tr>
+<tr><td><code>ObjectExp</code></td><td>class type + constructor</td><td>anonymous <code>object</code></td></tr>
+<tr><td><code>ClassExp</code></td><td>class definition</td><td><code>define-class</code>/<code>define-simple-class</code></td></tr>
+<tr><td><code>CaseExp</code></td><td>key + clauses</td><td>dispatch on constants</td></tr>
+<tr><td><code>BlockExp</code>, <code>ExitExp</code></td><td>named block + escape</td><td>non-local exit used by some forms</td></tr>
+<tr><td><code>ErrorExp</code></td><td>message</td><td>a compile-time error that must stop emission</td></tr>
+</tbody>
+</table>
+
+<h3>4.4 Pass order</h3>
+
+<pre class="diagram">read forms
+   |
+   v
+PushApply / syntax expansion        (kawa.lang.Translator)
+   |
+   v
+FindTailCalls?  FindSetTransfers?   (only for some options)
+   |
+   v
+InlineCalls / InlineCalls.ArrayAlign
+   |
+   v
+Semantics?  (rewrites primitives to canonical forms)
+   |
+   v
+FindCaptured / FindTailCalls        (closure and tail analysis)
+   |
+   v
+AllocateLexicalSlots                 (frame layout)
+   |
+   v
+ClassNumericalType / TypeCheck       (numeric tower and type checks)
+   |
+   v
+CodeGen                             (per procedure)
+   |
+   v
+class writer                        (gnu.bytecode)
+</pre>
+
+<p>The order is not arbitrary.  Capture analysis needs the final lambda
+tree; slot allocation needs capture results; tail-call marking needs the
+call graph before inlining changes it; type checking needs the final
+primitive forms.  A new pass inserted in the wrong place usually appears
+to work on small inputs and fails on nested lambdas.</p>
+
+<h3>4.5 Declaration, binding, and storage</h3>
+
+<p><code>Declaration</code> is the compiler's record for a name.  Its flags
+decide code shape:</p>
+<ul>
+<li><code>SIMPLE</code> &#8212; can live in a JVM local; no box.</li>
+<li><code>CONSTANT</code> &#8212; value known at compile time; references
+may be replaced by <code>QuoteExp</code>.</li>
+<li><code>CAPTURED</code> &#8212; read/written by an inner procedure; needs
+a field in a heap frame.</li>
+<li><code>FLUID</code> &#8212; dynamically scoped; access goes through a
+thread/context map.</li>
+<li><code>PUBLIC</code>/<code>EXPORTED</code> &#8212; visible outside the
+module; becomes a static or instance field.</li>
+<li><code>PRIVATE</code> &#8212; module-private; still a field if captured.</li>
+</ul>
+
+<p>A <code>Declaration</code> can carry a <code>Type</code> and a
+<code>Location</code>.  A <code>Location</code> is used when the variable
+must be settable through a procedure (for example a module export).  The
+compiler prefers locals, falls back to fields, and only then to locations;
+this is why a captured variable costs an object and a simple loop variable
+does not.</p>
+
+<h3>4.6 Lambda and Module</h3>
+
+<p><code>LambdaExp</code> is both a procedure and a class-under-construction.
+Its <code>lexical</code> closure chain is built before allocation; after
+allocation it has a <code>ClassType</code> and a constructor that takes the
+captured frame.  <code>ModuleExp</code> is a lambda whose body is the whole
+file; its <code>static?</code> flag selects a static initializer or an
+instance initializer, and <code>module-static</code> can override it per
+module.</p>
+
+<p>Three entry shapes exist:</p>
+<table class="grid">
+<thead><tr><th>Shape</th><th>Trigger</th><th>Entry point</th></tr></thead>
+<tbody>
+<tr><td>static module</td><td>default for a file with only definitions</td><td><code>static { ... }</code> plus static fields</td></tr>
+<tr><td>instance module</td><td><code>(module-static #f)</code> or run-time state</td><td>constructor plus an instance <code>run</code></td></tr>
+<tr><td>hybrid</td><td>explicit <code>module-static</code> lists</td><td>static fields for listed names, instance for the rest</td></tr>
+</tbody>
+</table>
+
+<h3>4.7 Target and code generation</h3>
+
+<p><code>Target</code> is a small protocol that lets the same IR node emit
+different code depending on where its value goes.  This is why
+<code>(if (> x 0) 1 0)</code> can compile to a branch without materializing
+a boolean.</p>
+
+<table class="grid">
+<thead><tr><th>Target</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>Target.pushValue(type)</code></td><td>leave a value of the given type on the JVM stack</td></tr>
+<tr><td><code>Target.stackValue(type)</code></td><td>same, but the caller owns the stack slot</td></tr>
+<tr><td><code>Target.ignore</code></td><td>evaluate for side effect only</td></tr>
+<tr><td><code>Target.consumer</code></td><td>hand the value to a <code>Consumer</code> (used for multiple values)</td></tr>
+<tr><td><code>ConditionalTarget</code></td><td>branch to true/false labels; no boolean materialized</td></tr>
+</tbody>
+</table>
+
+<p>A node's <code>compile(ctx, target)</code> must either leave exactly one
+value on the stack (for push/stack targets), emit nothing (ignore), or
+branch (conditional).  Violating this produces a <code>VerifyError</code>
+far from the source, which is why every new node needs a small test that
+compiles a call in all three positions.</p>
+
+<h3>4.8 Literals and constants</h3>
+
+<p><code>LitTable</code> interns constants and decides whether a value can
+be a constant-pool entry, a static field initializer, or a runtime
+allocation.  Strings, integers in range, and class constants go to the
+pool; pairs, vectors, and records do not.  A quoted list becomes a static
+field initialized in <code>&lt;clinit&gt;</code>, not a fresh list per
+evaluation.</p>
+
+
+<h2 id="reader">5. Reading: gnu.kawa.lispexpr and gnu.text</h2>
+
+<p>The reader is independent of the compiler.  It turns characters into
+Scheme objects and source locations; it does not know what a form means.
+That separation is why <code>read</code> can be used at run time and why
+the same reader serves the REPL and the compiler.</p>
+
+<h3>5.1 Two layers</h3>
+
+<pre class="diagram">bytes/chars
+   |
+   v
+gnu.kawa.io.InPort / LineBufferedReader     buffering, line numbers
+   |
+   v
+gnu.text.Lexer                              token boundaries, source positions
+   |
+   v
+gnu.kawa.lispexpr.LispReader                dispatch on #, ", ', etc.
+   |
+   +--> ReadTable / ReaderDispatch          per-character macro table
+   +--> ReaderQuote / ReaderVector / ...    specialized parsers
+   |
+   v
+Scheme datum + SourceLocator
+</pre>
+
+<h3>5.2 Read tables</h3>
+
+<p>A <code>ReadTable</code> maps a character to a <code>ReaderDispatch</code>.
+The default Lisp table handles:</p>
+<ul>
+<li><code>(</code> and <code>)</code> &#8212; list boundaries, with dot
+handling for improper lists.</li>
+<li><code>'</code>, <code>`</code>, <code>,</code>, <code>,@</code> &#8212;
+quote, quasiquote, unquote, unquote-splicing.</li>
+<li><code>"</code> &#8212; string with escapes.</li>
+<li><code>#</code> &#8212; a second dispatch table: <code>#t</code>,
+<code>#f</code>, <code>#\</code> characters, <code>#(</code> vectors,
+<code>#u8(</code> bytevectors, <code>#|...|#</code> comments,
+<code>#;</code> datum comments, <code>#!</code> directives, and
+<code>#<i>n</i>=</code>/<code>#<i>n</i>#</code> datum labels.</li>
+<li><code>;</code> &#8212; line comment.</li>
+<li><code>|...|</code> &#8212; escaped symbol.</li>
+</ul>
+
+<p>A read table is mutable and can be copied.  This is the extension point
+for reader syntax; it is also why a custom language can share the Scheme
+reader but change one character.</p>
+
+<h3>5.3 Source positions</h3>
+
+<p>Every datum carries a <code>SourceLocator</code> (file, line, column)
+where the reader can attach one.  The compiler copies positions into IR
+nodes, and diagnostics use them.  Positions are best-effort: a macro
+expansion can point at the macro use or the template, not both.  The
+convention in this tree is to point at the use site; a template position is
+kept only when the expander explicitly propagates it.</p>
+
+<h3>5.4 Datum labels</h3>
+
+<p><code>#n=datum</code> binds a label; <code>#n#</code> references it.
+Labels are resolved while reading, which permits cyclic structure.  The
+reader keeps a per-read table of labels; a forward reference is an error
+unless it is inside a construct that can be patched.  The implementation is
+in the hash-dispatch path, not in the general list reader.</p>
+
+<h3>5.5 Token rules that bite</h3>
+
+<ul>
+<li>A symbol may contain <code>+ - . @</code> and other punctuation, but a
+token that looks like a number is read as a number.  <code>1+</code> is a
+symbol; <code>1+2i</code> is a number.</li>
+<li><code>.</code> alone is the improper-list dot; <code>...</code> is a
+symbol and is used as a pattern ellipsis.</li>
+<li>Case is preserved by default; <code>#!fold-case</code> and
+<code>#!no-fold-case</code> switch folding for the rest of the file.</li>
+<li>A colon-prefixed symbol such as <code>:foo</code> is a keyword; it
+evaluates to itself and is not a variable.</li>
+<li><code>#;</code> discards the next datum, including its comments; it is
+not a token-level comment.</li>
+</ul>
+
+
+<h2 id="mapping">6. gnu.mapping: procedures, calls, environments</h2>
+
+<p>The mapping layer defines what it means to be callable and how arguments
+travel from a caller to a callee.  Every Scheme procedure, every Java
+method exposed as a procedure, and every primitive uses this protocol.</p>
+
+<h3>6.1 The call protocol</h3>
+
+<pre class="diagram">caller
+  |  allocates/reuses CallContext
+  |  pushes procedure + args
+  v
+Procedure.apply(CallContext, ArgList)     arity/type dispatch
+  |
+  +--> Procedure0..4 / ProcedureN          fixed-arity fast paths
+  +--> MethodProc                          Java method wrapper
+  +--> GenericProc                         multiple implementations
+  |
+  v
+result: single value, Values tree, or Consumer
+</pre>
+
+<p><code>CallContext</code> is a cursor over the argument list.  It also
+holds the current <code>Consumer</code> for multiple values and a
+<code>values</code> array.  Reusing a context is an optimization; a
+procedure must not retain it after returning.</p>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Role</th><th>Invariant</th></tr></thead>
+<tbody>
+<tr><td><code>Procedure</code></td><td>base class; name, arity, apply</td><td><code>apply</code> must not consume args it does not own</td></tr>
+<tr><td><code>Procedure0</code>..<code>Procedure4</code></td><td>fixed arity fast paths</td><td>no allocation for the common case</td></tr>
+<tr><td><code>ProcedureN</code></td><td>variadic path</td><td>rest list is built lazily</td></tr>
+<tr><td><code>MethodProc</code></td><td>one Java method</td><td>argument count and types checked before invoke</td></tr>
+<tr><td><code>GenericProc</code></td><td>dispatch among methods</td><td>most specific applicable method wins</td></tr>
+<tr><td><code>ArgList</code></td><td>argument vector or list</td><td>cursor is single-use unless reset</td></tr>
+<tr><td><code>Symbol</code></td><td>interned name</td><td>identity equality is intentional</td></tr>
+<tr><td><code>Namespace</code></td><td>symbol to location map</td><td>lookup by name; prefix is part of the key</td></tr>
+<tr><td><code>Location</code></td><td>settable cell</td><td><code>get</code>/<code>set</code> may throw</td></tr>
+<tr><td><code>Values</code></td><td>multiple-value tree</td><td>empty, single, or tree; printing has no readable mode</td></tr>
+<tr><td><code>Promise</code></td><td>delayed value</td><td>force is idempotent; interruption is swallowed (see 18.3)</td></tr>
+</tbody>
+</table>
+
+<h3>6.2 Arity and keywords</h3>
+
+<p>Arity is stored as <code>minArgs</code>/<code>maxArgs</code>; a negative
+<code>maxArgs</code> means variadic.  Keyword arguments are represented by
+<code>Keyword</code> objects and a keyword table on the procedure; a call
+with keywords is reordered into positional slots before the body runs.
+A procedure that does not declare keywords rejects them, even if it has a
+rest parameter.</p>
+
+<h3>6.3 Environments</h3>
+
+<p><code>Environment</code> is a linked map used by <code>eval</code> and
+by the REPL.  It is not the compiler's lexical scope: lexical scope is
+compile-time and becomes JVM locals/fields; environment lookup is run-time
+and by name.  Mixing the two is a common source of confusion when patching
+<code>eval</code>.</p>
+
+<h3>6.4 Tail calls and CallContext reuse</h3>
+
+<p>Without <code>--full-tailcalls</code>, a Scheme tail call still uses the
+Java stack; the compiler marks tail positions but emits an ordinary
+invoke.  With the option, a tail call returns a <code>TailCall</code>
+context to a trampoline.  The mapping layer only provides the context;
+the loop lives in the caller/compiler-generated entry.  Do not assume
+<code>Procedure.apply</code> is always non-recursive.</p>
+
+
+<h2 id="lists">7. gnu.lists: sequences and storage</h2>
+
+<p><code>gnu.lists</code> is the object memory of the language: pairs, lists,
+vectors, strings, bytevectors, arrays, and the uniform sequence protocol
+that lets <code>map</code>, <code>for-each</code>, and <code>length</code>
+work across all of them.</p>
+
+<h3>7.1 The sequence protocol</h3>
+
+<pre class="diagram">Sequence
+  +-- LList ----------- Pair, Empty, LSet, ...        linked cells
+  +-- SimpleVector ---- FVector, PrimVector, ...     indexed storage
+  +-- CharSequence ---- CharBuffer, SubCharSequence  characters
+  +-- Array ----------- Java arrays                  reflective access
+  +-- ...              ranges, streams, views
+</pre>
+
+<p>The protocol is intentionally narrow: <code>size</code>,
+<code>get</code>, <code>set</code>, <code>isEmpty</code>, and iteration.
+A class that implements it can be used by generic library code without
+being a <code>Pair</code>.  A class that pretends to be a list but does not
+implement it will fail in <code>map</code> with a class cast, not a useful
+message.</p>
+
+<h3>7.2 Pairs and lists</h3>
+
+<p><code>Pair</code> is a two-field cell: <code>car</code> and
+<code>cdr</code>.  <code>LList</code> is the abstract list; <code>Empty</code>
+is the unique empty list.  List operations are iterative where possible;
+deep recursion on a long list is a bug in the caller, not in
+<code>Pair</code>.</p>
+
+<p>Mutating a literal list is undefined.  The compiler may share a quoted
+list between references; <code>set-car!</code> on it can change program
+constants.  This is not a new bug, but it is worth repeating in an internal
+manual because library code sometimes assumes fresh lists.</p>
+
+<h3>7.3 Vectors and primitive vectors</h3>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Element type</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>FVector</code></td><td><code>Object</code></td><td>general vector; grows by reallocation</td></tr>
+<tr><td><code>PrimVector</code></td><td>primitive</td><td>specialized subclasses for int, long, double, etc.</td></tr>
+<tr><td><code>CharBuffer</code></td><td><code>char</code></td><td>also a <code>CharSequence</code>; used by strings and ports</td></tr>
+<tr><td><code>S8Vector</code>, <code>U8Vector</code>, ...</td><td>byte</td><td>bytevector support</td></tr>
+<tr><td><code>Arrays</code></td><td>Java array</td><td>reflective get/set; no copy on subrange unless asked</td></tr>
+</tbody>
+</table>
+
+<h3>7.4 Consumers and builders</h3>
+
+<p><code>Consumer</code> is a push-based sink: <code>write</code>,
+<code>writeInt</code>, <code>writeObject</code>, <code>endData</code>.
+A <code>Consumer</code> can build a list, fill an array, count elements, or
+discard.  This is how <code>values</code> and multiple-value returns avoid
+allocating a tree when the caller only wants the first value.  A consumer
+must be closed exactly once; double <code>endData</code> is a bug.</p>
+
+<h3>7.5 Ranges and views</h3>
+
+<p><code>SubSequence</code>, <code>SubVector</code>, and range objects are
+views, not copies.  A view keeps the base alive; this is visible in memory
+profiles.  A patch that "copies to be safe" changes complexity and can
+break identity assumptions in <code>equal?</code> tests.</p>
+
+
+<h2 id="math">8. gnu.math: the numeric tower</h2>
+
+<p>Numbers are Scheme objects with a Java representation.  The tower is
+implemented as a set of classes that answer "what am I" and "what can I
+become", not as a single tagged union.</p>
+
+<pre class="diagram">Numeric
+  +-- IntNum        exact integer, arbitrary precision (MPN)
+  +-- RatNum        exact ratio, normalized sign and gcd
+  +-- RealNum
+  |     +-- DFloNum  double
+  |     +-- FloNum?  single (where present)
+  +-- Complex       rectangular, real + imag
+  +-- Quantity      unit + dimension (angle, length, ...)
+  +-- Unit          dimensional base
+</pre>
+
+<h3>8.1 Exactness and representation</h3>
+
+<p>Exactness is a property of the mathematical value, not of the Java
+class.  An <code>IntNum</code> is exact; a <code>DFloNum</code> is inexact;
+a <code>RatNum</code> is exact and normalized (denominator positive, gcd
+one).  Operations promote along the tower: exact + exact stays exact where
+possible; any inexact operand forces an inexact result.  This is why
+<code>(+ 1/3 0.5)</code> is a double, not a rational.</p>
+
+<h3>8.2 Arithmetic dispatch</h3>
+
+<p><code>Numeric</code> declares the generic operations:
+<code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>,
+<code>compare</code>, <code>equals</code>, <code>hashCode</code>,
+<code>isExact</code>, <code>isZero</code>, <code>sign</code>.
+Each subclass implements the subset it can do exactly; the rest promote.
+A patch that adds a numeric type must implement all of them or inherit a
+promotion that loses precision.</p>
+
+<table class="grid">
+<thead><tr><th>Operation</th><th>Exact path</th><th>Inexact path</th></tr></thead>
+<tbody>
+<tr><td>add/sub/mul</td><td>MPN integer or rational arithmetic</td><td>double arithmetic</td></tr>
+<tr><td>div</td><td>rational normalization; division by zero throws</td><td>IEEE infinity/NaN</td></tr>
+<tr><td>compare</td><td>cross-multiply for ratios</td><td>double comparison; NaN is unordered</td></tr>
+<tr><td>expt</td><td>integer exponentiation by squaring</td><td><code>Math.pow</code></td></tr>
+<tr><td>gcd/lcm</td><td>integer only</td><td>not defined</td></tr>
+</tbody>
+</table>
+
+<h3>8.3 Known defect: equality without hash</h3>
+
+<p><code>Complex</code>, <code>RatNum</code>, and <code>Quaternion</code>
+override <code>equals</code> but do not override <code>hashCode</code>.
+Two equal numbers can therefore land in different hash buckets.  This
+breaks any <code>HashMap</code> keyed by a numeric object, including some
+library caches.  The fix is mechanical: derive a hash from the canonical
+real/imaginary parts, and make it consistent with <code>equals</code> for
+inexact values.  It is recorded in the bug register (18.3) and is not yet
+applied because it changes hash codes across the library.</p>
+
+<h3>8.4 Units and quantities</h3>
+
+<p>A <code>Quantity</code> is a number plus a <code>Unit</code>; units
+multiply and divide dimensionally.  Conversion is explicit; there is no
+implicit coercion between unit systems.  A quantity with an unknown unit
+is still a number for printing, but arithmetic with a dimensioned quantity
+is an error unless the dimensions match.</p>
+
+<h3>8.5 Printing</h3>
+
+<p>Number printing is centralized in <code>Numeric</code> and the
+<code>RealNum</code>/<code>IntNum</code> subclasses.  Radix, exactness
+prefixes (<code>#e</code>, <code>#i</code>), and decimal representation are
+handled there.  The reader and writer must agree on the same grammar; a
+number that prints but does not read back is a bug in one of them.</p>
+
+
+<h2 id="io">9. gnu.kawa.io and gnu.text: ports, paths, diagnostics</h2>
+
+<p>I/O is split between transport (<code>gnu.kawa.io</code>) and
+presentation (<code>gnu.text</code>).  A port moves characters or bytes;
+a path names a resource; a diagnostic explains a source problem.</p>
+
+<h3>9.1 Ports</h3>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Direction</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>InPort</code></td><td>input</td><td>character stream; line/column tracking; pushback</td></tr>
+<tr><td><code>OutPort</code></td><td>output</td><td>character stream; buffered; flush/close</td></tr>
+<tr><td><code>BinaryInPort</code>, <code>BinaryOutPort</code></td><td>bytes</td><td>no character decoding; used by bytevector I/O</td></tr>
+<tr><td><code>TtyInPort</code></td><td>input</td><td>terminal; prompt and history hooks</td></tr>
+<tr><td><code>BufferedReader</code>/<code>LineBufferedReader</code></td><td>input</td><td>line-oriented buffering above a port</td></tr>
+<tr><td><code>NullPort</code></td><td>both</td><td>discards; useful for tests</td></tr>
+</tbody>
+</table>
+
+<p>A port is not thread-safe unless stated.  The REPL uses one thread;
+a server must create a port per connection.  Closing a port twice is
+allowed; reading after close is an error.  <code>TtyInPort</code> adds
+terminal-specific behavior (prompt, echo) and must not be used for files.</p>
+
+<h3>9.2 Paths</h3>
+
+<p><code>Path</code> is an abstract resource name.  <code>FilePath</code>
+is a filesystem path; <code>URIPath</code> is a URI; <code>ResourcePath</code>
+is a classpath resource.  Resolution is layered: a relative path resolves
+against the current directory, then against the classpath, then against
+<code>kawa.import.path</code>.  The order matters for reproducibility; a
+file next to the source should win over an installed library.</p>
+
+<p>Two known path defects are recorded in 18.3: a non-hierarchical URI
+such as <code>file:foo</code> can throw <code>IllegalArgumentException</code>
+inside <code>FilePath.valueOf</code>, and the default user directory
+depends on a system property that may be absent in a sandbox.</p>
+
+<h3>9.3 Diagnostics</h3>
+
+<p><code>SourceMessages</code> collects errors and warnings with
+<code>SourceLocator</code> positions.  <code>SourceError</code> is one
+message; <code>SyntaxException</code> is a reader/compiler exception that
+carries one.  The REPL prints them; a batch compiler counts them and exits
+non-zero.</p>
+
+<pre class="diagram">reader/compiler
+   |  new SourceError(port, line, column, severity, message)
+   v
+SourceMessages  (list, counts, sorting by position)
+   |
+   +--> REPL: print to stderr, continue
+   +--> batch: print, abort after N errors
+   +--> API: caller inspects getErrors()
+</pre>
+
+<p>Severity is advisory.  A warning does not stop compilation; an error
+does.  A message without a position is legal but sorts last.  Do not throw
+a bare <code>RuntimeException</code> from a compiler pass: it loses the
+position and the REPL prints a Java stack trace instead of a source
+diagnostic.</p>
+
+
+<h2 id="functions">10. gnu.kawa.functions, reflect, format, util, ant</h2>
+
+<p>This is the "glue" layer: Java implementations of Scheme primitives,
+the reflection bridge, the formatter, build utilities, and Ant tasks.
+None of it is syntax; all of it is callable from Scheme.</p>
+
+<h3>10.1 gnu.kawa.functions</h3>
+
+<p>Primitives are classes, not static methods, so they can be passed as
+values and carry arity.  Important families:</p>
+<ul>
+<li><b>Arithmetic</b>: <code>AddOp</code>, <code>SubtractOp</code>,
+<code>MultiplyOp</code>, <code>DivideOp</code>, <code>NumberCompare</code>,
+<code>Expt</code>, <code>Floor</code>, <code>Ceiling</code>,
+<code>Truncate</code>, <code>Round</code>.</li>
+<li><b>Lists/arrays</b>: <code>Append</code>, <code>ArrayRef</code>,
+<code>ArraySet</code>, <code>ArrayLength</code>, <code>MakeVector</code>.</li>
+<li><b>Control</b>: <code>Apply</code>, <code>CallCC</code>,
+<code>Values</code>, <code>Force</code>.</li>
+<li><b>Output</b>: <code>Display</code>, <code>Write</code>,
+<code>WriteChar</code>, <code>Newline</code>.</li>
+<li><b>Conversion</b>: <code>Convert</code>, <code>IsEq</code>,
+<code>IsEqual</code>, <code>IsEqv</code>.</li>
+<li><b>Formatting</b>: <code>Format</code>, <code>ParseFormat</code>,
+<code>FormatToOut</code>.</li>
+</ul>
+
+<p>Each class extends <code>Procedure</code> or <code>MethodProc</code>
+and declares arity.  A primitive that allocates should reuse a
+<code>CallContext</code> only within one call; a primitive that returns
+multiple values uses <code>Values</code>, not an array.</p>
+
+<h3>10.2 gnu.kawa.reflect</h3>
+
+<p>Reflection is how Scheme reaches Java without generating a stub for
+every method.  The bridge resolves a name, selects overloads, converts
+arguments, and invokes.</p>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Function</th></tr></thead>
+<tbody>
+<tr><td><code>Invoke</code></td><td>static or instance method call by name</td></tr>
+<tr><td><code>SlotGet</code>, <code>SlotSet</code></td><td>field access</td></tr>
+<tr><td><code>ClassMethods</code></td><td>method set of a class</td></tr>
+<tr><td><code>InstanceOf</code></td><td><code>instance?</code></td></tr>
+<tr><td><code>TypeProxy</code></td><td>a first-class type</td></tr>
+<tr><td><code>FieldLocation</code></td><td>settable field as a location</td></tr>
+<tr><td><code>CompileMisc</code> (in gnu.kawa.reflect? see class index)</td><td>compile-time reflection helpers</td></tr>
+</tbody>
+</table>
+
+<p>Overload selection is by arity first, then by assignability, then by
+the most specific type.  A call that is ambiguous is a compile-time error
+when the compiler can see the types; at run time it throws.  Conversion
+follows the numeric tower and boxing rules; a <code>null</code> argument
+is accepted only where a reference type is expected.</p>
+
+<h3>10.3 gnu.kawa.format</h3>
+
+<p><code>AbstractFormat</code> is a composable formatter.  A format is a
+tree: literals, integer/real/character directives, and compound
+sequences.  <code>Format</code> parses a format string once and caches the
+tree; <code>FormatToOut</code> applies it.  This is deliberately not
+<code>printf</code>: the directive language is Scheme's, and the
+formatter is used by <code>format</code>, <code>printf</code>, and
+diagnostics.</p>
+
+<h3>10.4 gnu.kawa.util</h3>
+
+<p>Utilities that do not fit elsewhere.  <code>PreProcess</code> is the
+source-to-source preprocessor (conditional compilation, lexical
+substitution); <code>GeneralHashTable</code> and <code>IntHashTable</code>
+are internal maps; <code>Signals</code> handles interrupts;
+<code>ExitCalled</code> is the controlled exit exception.  These are
+implementation details, but a build patch may need them.</p>
+
+<h3>10.5 gnu.kawa.ant</h3>
+
+<p>Three Ant tasks: <code>Kawac</code> compiles Scheme to classes,
+<code>XCopy</code> copies with filtering, and the preprocessor driver
+runs <code>PreProcess</code> over a source tree.  They are thin wrappers;
+the real work is in the compiler and <code>PreProcess</code>.  A build
+failure that mentions a task class usually means the task's classpath is
+missing <code>kawa.jar</code>, not a compiler bug.</p>
+
+
+<h2 id="kawa-lang">11. kawa.lang and kawa.standard: Scheme on top</h2>
+
+<p><code>kawa.lang</code> is the translator machinery; <code>kawa.standard</code>
+is the syntax table that gives Scheme its meaning.  The split is useful:
+the translator can host another Lisp by swapping the syntax table.</p>
+
+<h3>11.1 Translation pipeline</h3>
+
+<pre class="diagram">datum
+  |
+  v
+Translator.pushForm / scanForm
+  |  looks up Syntax by head symbol
+  +--> Syntax.translate(form, translator)      ordinary form
+  +--> SyntaxRules / SyntaxCase                macro expansion
+  |
+  v
+Expression (IR)
+  |
+  +--> body scan: definitions first, then expressions
+  +--> lexical scope: Translator.scan/duplicate
+  |
+  v
+Compilation (gnu.expr)
+</pre>
+
+<p>The translator maintains a <code>Scope</code> of syntactic bindings
+(macros, variables, pattern variables) separate from the compiler's
+<code>Declaration</code> chain.  A macro that introduces a binding must
+rename it or use a fresh symbol; otherwise it captures user names.
+<code>SyntaxForm</code> wraps a datum with its source and lexical context
+so that a macro can distinguish an introduced identifier from a user
+identifier.</p>
+
+<h3>11.2 Syntax classes</h3>
+
+<p><code>Syntax</code> is the base; each form in <code>kawa.standard</code>
+is a class with a <code>translate</code> method.  The class name is
+usually the Scheme name with underscores for punctuation
+(<code>set_b</code> for <code>set!</code>, <code>try_catch</code> for
+<code>try-catch</code>).  Appendix B of the USER manual maps forms to
+classes.</p>
+
+<p>Two forms deserve special mention:</p>
+<ul>
+<li><code>define</code> is not a macro.  It creates a
+<code>Declaration</code> and, at module level, an exported field.  A
+procedure shorthand <code>(define (f x) ...)</code> is rewritten into a
+lambda and a definition.</li>
+<li><code>lambda</code> is a syntax class that builds a
+<code>LambdaExp</code>; it also handles argument lists, rest args,
+keywords, and type annotations.  <code>kawa.lang.Lambda</code> is the
+shared implementation, not a Scheme-level macro.</li>
+</ul>
+
+<h3>11.3 Bodies and internal definitions</h3>
+
+<p>A body is a sequence of definitions followed by expressions.  The
+translator scans definitions first, creates bindings, then translates the
+expressions.  This is why an internal definition can refer to a later
+definition in the same body, and why a definition after an expression is
+an error in strict mode.  The exact acceptance rule is in
+<code>Translator.body</code>; do not assume R7RS semantics if the tree is
+built with a legacy option.</p>
+
+<h3>11.4 Modules and libraries</h3>
+
+<p><code>define-library</code> creates a library module; <code>import</code>
+resolves it through <code>ModuleManager</code>.  A library has exports,
+imports, and a body; the body is compiled like a module.  The module class
+name is derived from the library name; a name collision is a compile-time
+error.  <code>require</code> is the older mechanism and still works; it
+loads a source file by path rather than by library name.</p>
+
+<h3>11.5 Error reporting from syntax</h3>
+
+<p>A syntax class should throw <code>SyntaxException</code> with a
+<code>SourceError</code>, not a bare <code>RuntimeException</code>.  The
+translator catches syntax exceptions, attaches the form's position if
+missing, and continues to the next top-level form in interactive mode.
+In batch mode it counts errors and stops before code generation.</p>
+
+
+<h3>11.6 SyntaxRules internals</h3>
+
+<p><code>SyntaxRules</code> is a pattern matcher, not a general-purpose
+rewriter.  A rule has a pattern and a template; both are compiled once
+into <code>Pattern</code> objects.  Matching walks the pattern and the
+form in parallel, binding pattern variables to <code>SyntaxForm</code>
+wrappers; ellipsis is represented by a depth, not by a flat list, so a
+nested <code>...</code> consumes one level at a time.  A literal
+identifier matches only itself; <code>_</code> matches anything without
+binding.</p>
+
+<p>Template expansion walks the template and substitutes the bindings.
+An identifier introduced by the template carries the lexical context
+recorded in its <code>SyntaxForm</code>; that context is the mechanism
+that prevents most capture.  It is not a full hygienic renaming pass:
+if a template constructs a fresh identifier without a context, or if a
+macro intentionally introduces a binding, capture is still possible.
+When in doubt, use an explicit generated name rather than relying on
+hygiene.</p>
+
+<p><code>SyntaxCase</code> is the escape hatch: the transformer is
+arbitrary Scheme code that receives the form and returns a replacement.
+It can do anything, including violating the pattern language's
+guarantees.  A syntax-case transformer that returns a non-form is a
+compile-time error, not a run-time one.</p>
+
+<h3>11.7 The root <code>kawa</code> package: repl, Shell, Telnet</h3>
+
+<p>The application entry points are thin but stateful.  They are the
+place where options, the interaction environment, and the compiler meet.</p>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Role</th><th>Internal notes</th></tr></thead>
+<tbody>
+<tr><td><code>kawa.repl</code></td><td><code>main</code>, option parsing, batch entry</td><td>selects a <code>Language</code>, creates a <code>SourceType</code>, compiles a file or evaluates <code>-e</code>; <code>--main</code> emits a Java <code>main</code>; <code>printOptions</code> is the text that still mentions dead GUI options (B-06)</td></tr>
+<tr><td><code>kawa.Shell</code></td><td>interactive read-eval-print loop</td><td>owns the interaction <code>Environment</code>; reads a form, compiles it to a temporary class, loads and invokes it; catches errors per form; prompt and history are terminal concerns, not compiler concerns</td></tr>
+<tr><td><code>kawa.Telnet</code></td><td>TCP server entry</td><td>binds a <code>ServerSocket</code>, accepts a connection, and hands it to <code>TelnetRepl</code>; port parsing is unguarded (B-13); no authentication and no TLS</td></tr>
+<tr><td><code>kawa.TelnetRepl</code></td><td>per-connection REPL</td><td>wraps the socket in <code>TelnetInputStream</code>/<code>TelnetOutputStream</code> and runs a <code>Shell</code>; a client disconnect ends the loop</td></tr>
+<tr><td><code>kawa.TelnetInputStream</code>, <code>TelnetOutputStream</code></td><td>telnet framing</td><td>line-oriented byte streams; do not treat them as a general binary protocol</td></tr>
+<tr><td><code>kawa.SourceType</code></td><td>source-language tag</td><td>maps a name such as <code>scheme</code> to a language and file extension; a missing name is a user error</td></tr>
+<tr><td><code>kawa.SourceMethodType</code></td><td>method-type bridge</td><td>support for compiling a source file as a method; not part of the Scheme surface</td></tr>
+</tbody>
+</table>
+
+<p>Two invariants hold across these classes: the REPL must keep the
+interaction environment alive between forms, and a batch failure must
+return a non-zero exit status without printing a Java stack trace for an
+ordinary syntax error.  A patch that catches <code>Throwable</code> in
+<code>Shell</code> can satisfy the second while hiding the first; catch
+<code>SyntaxException</code> and report, do not swallow.</p>
+
+<h2 id="lib">12. kawa.lib and gnu.kawa.slib</h2>
+
+<p>The Scheme library is source, not Java.  Each <code>.scm</code> file is
+compiled by the same compiler that compiles user code, which makes the
+library a continuous test of the compiler.</p>
+
+<h3>12.1 Layout</h3>
+
+<table class="grid">
+<thead><tr><th>Path</th><th>Contents</th><th>Import style</th></tr></thead>
+<tbody>
+<tr><td><code>kawa/lib/*.scm</code></td><td>core library: lists, numbers, strings, ports, etc.</td><td><code>(import (kawa lib ...))</code> or auto-imported</td></tr>
+<tr><td><code>kawa/lib/scheme/*.scm</code></td><td>R7RS facades</td><td><code>(import (scheme base))</code></td></tr>
+<tr><td><code>kawa/lib/rnrs/*.scm</code></td><td>R6RS facades</td><td><code>(import (rnrs ...))</code></td></tr>
+<tr><td><code>kawa/lib/kawa/*.scm</code></td><td>Kawa extensions</td><td><code>(import (kawa ...))</code></td></tr>
+<tr><td><code>gnu/kawa/slib/*.scm</code></td><td>SLIB-compatible modules</td><td><code>(require 'srfi-N)</code></td></tr>
+</tbody>
+</table>
+
+<h3>12.2 Export rules</h3>
+
+<p>A module's visible names are its <code>(export ...)</code> list if it
+has one; otherwise its top-level definitions.  A definition whose name
+starts with <code>%</code> is a private helper by convention, but the
+convention is not enforced.  A macro export exports the macro binding,
+not its expansion.  Appendix B lists the mechanically extracted names and
+marks the extraction as non-authoritative.</p>
+
+<h3>12.3 Compilation order</h3>
+
+<p><code>build.xml</code> compiles the library in three batches because
+later files depend on earlier ones.  The batches are not alphabetical;
+they follow the dependency order of the library.  A new file that
+depends on a later batch will fail in a clean build but may pass an
+incremental build &#8212; a classic trap.</p>
+
+<h3>12.4 The library as a compiler test</h3>
+
+<p>Every library file exercises macro expansion, internal definitions,
+tail calls, and module export.  When a compiler change breaks the library,
+the first error is often far from the change.  Compile one file at a time
+with <code>kawac</code> and a minimal classpath to localize it; do not
+assume the batch order is the bug.</p>
+
+
+<h2 id="flows">13. Seven end-to-end flows</h2>
+
+<p>The same machinery is best understood by following one object through
+it.  Each flow below names the objects you would see in a debugger.</p>
+
+<h3>13.1 Read one datum</h3>
+
+<ol>
+<li><code>InPort</code> supplies characters; <code>LineBufferedReader</code>
+tracks line boundaries.</li>
+<li><code>Lexer</code> skips whitespace and comments, then recognizes a
+token boundary.</li>
+<li><code>LispReader</code> dispatches on the first character to a
+<code>ReaderDispatch</code>.</li>
+<li>The dispatch consumes the datum, builds a Scheme object, and attaches
+a <code>SourceLocator</code> if a port is available.</li>
+<li>On an unterminated list or string, it throws
+<code>SyntaxException</code> with a <code>SourceError</code>; it does not
+return a partial object.</li>
+</ol>
+
+<h3>13.2 Compile one expression</h3>
+
+<ol>
+<li><code>Translator.pushForm</code> looks up the head symbol in the
+syntax table.</li>
+<li>The syntax class translates the form into IR (or expands a macro and
+translates again).</li>
+<li><code>Compilation</code> adds the IR to the current
+<code>LambdaExp</code> or <code>ModuleExp</code> body.</li>
+<li>Passes run in the order of 4.4: inlining, capture analysis, slot
+allocation, type checks.</li>
+<li><code>CodeGen</code> emits bytecode through <code>Target</code> and
+<code>CodeAttr</code>.</li>
+<li>The class writer serializes the enclosing class.</li>
+</ol>
+
+<h3>13.3 Compile a lambda</h3>
+
+<ol>
+<li>The syntax class builds a <code>LambdaExp</code>, binds formals as
+<code>Declaration</code> objects in a new scope.</li>
+<li><code>FindCaptured</code> marks declarations read by inner lambdas.</li>
+<li><code>AllocateLexicalSlots</code> gives each captured declaration a
+field in the enclosing frame; non-captured ones get JVM locals.</li>
+<li>The lambda becomes a class with a constructor taking the frame; its
+<code>apply</code> method runs the body.</li>
+<li>A directly called lambda may be inlined or emitted as a private
+method instead of a class &#8212; this is an optimization, not a semantic
+change.</li>
+</ol>
+
+<h3>13.4 Call a procedure</h3>
+
+<ol>
+<li>The caller evaluates the operator and operands, then builds an
+<code>ArgList</code>.</li>
+<li><code>Procedure.apply</code> checks arity, then dispatches to a
+fixed-arity path or a variadic path.</li>
+<li>A primitive executes Java code and returns a value or a
+<code>Values</code> tree.</li>
+<li>A closure casts the frame, binds arguments, and runs its body.</li>
+<li>A tail call either uses the Java stack or returns a
+<code>TailCall</code> to the trampoline, depending on the option.</li>
+</ol>
+
+<h3>13.5 Compile a module</h3>
+
+<ol>
+<li><code>ModuleManager</code> chooses a class name from the source path
+or an explicit <code>module-name</code>.</li>
+<li>The reader produces top-level forms; the translator creates a
+<code>ModuleExp</code>.</li>
+<li>Definitions become fields or static fields; expressions become the
+module body.</li>
+<li>The compiler emits <code>&lt;clinit&gt;</code> (static) or a
+constructor plus <code>run</code> (instance).</li>
+<li>Exports become public fields or accessor methods, depending on the
+declaration flags.</li>
+</ol>
+
+<h3>13.6 Evaluate in the REPL</h3>
+
+<ol>
+<li><code>Shell</code> reads a form, translates, compiles to a temporary
+class, loads it, and invokes its entry point.</li>
+<li>Definitions persist in the interaction environment; the next form
+sees them.</li>
+<li>An error is caught, printed with its source position, and the
+REPL continues.</li>
+<li><code>--no-interactive</code> or a script path bypasses the loop and
+runs the file once.</li>
+</ol>
+
+<h3>13.7 Import a library</h3>
+
+<ol>
+<li><code>import</code> resolves a library name through
+<code>ModuleManager</code>.</li>
+<li>The manager looks for a compiled class, then a source file on
+<code>kawa.import.path</code>.</li>
+<li>A source file is compiled on demand; a compiled class is loaded
+directly.</li>
+<li>Exports are copied into the importing scope as aliases or
+locations.</li>
+<li>A name collision is a compile-time error; a missing library is a
+load-time error with the searched path in the message.</li>
+</ol>
+
+
+<h2 id="module-class">14. Modules, classes, and name mangling</h2>
+
+<p>A Scheme file is a Java class.  This is the central implementation
+decision, and it explains most of the generated names.</p>
+
+<h3>14.1 Generated shape</h3>
+
+<pre class="diagram">source: foo/bar.scm
+   |
+   v
+class: foo.bar
+  +-- static fields for exported definitions (if static module)
+  +-- instance fields for stateful definitions
+  +-- &lt;clinit&gt; or &lt;init&gt; for initialization
+  +-- run() / apply() entry
+  +-- generated method bodies for lambdas
+  +-- inner classes for closures that need a class
+</pre>
+
+<table class="grid">
+<thead><tr><th>Source construct</th><th>Typical generated name</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>module <code>foo/bar.scm</code></td><td><code>foo.bar</code></td><td>path separators become dots; invalid characters are mangled</td></tr>
+<tr><td>definition <code>x</code></td><td>field <code>x</code></td><td>may be static or instance</td></tr>
+<tr><td>private definition</td><td>field <code>x</code> with private access</td><td>still visible to inner classes in the same class file</td></tr>
+<tr><td>lambda</td><td><code>lambda$...</code> or <code>f$...</code></td><td>named after the enclosing definition when possible</td></tr>
+<tr><td>internal define</td><td>local slot or frame field</td><td>no class member unless captured</td></tr>
+<tr><td>module main</td><td><code>main</code></td><td>only with <code>--main</code>; argument is a String array</td></tr>
+</tbody>
+</table>
+
+<h3>14.2 Name mangling</h3>
+
+<p>Scheme names can contain characters that are illegal in Java
+identifiers.  The mangler maps:</p>
+<ul>
+<li><code>-</code> to <code>_</code> (or a Unicode escape in some paths);</li>
+<li><code>?</code> to <code>_p</code>, <code>!</code> to <code>_e</code>,
+<code>*</code> to <code>_star</code>, <code>+</code> to <code>_plus</code>,
+<code>/</code> to <code>_slash</code>;</li>
+<li>a leading digit to a prefixed underscore;</li>
+<li>a Java keyword to a suffixed underscore.</li>
+</ul>
+
+<p>The mapping is not injective in all cases; two Scheme names can collide
+after mangling.  The compiler detects the collision at module level and
+reports it.  A collision between a definition and a generated lambda name
+is avoided by a numeric suffix, not by a different scheme.</p>
+
+<h3>14.3 Static versus instance</h3>
+
+<p><code>module-static</code> controls the split.  A static module has no
+instance state and can be loaded without constructing an object.  An
+instance module is needed when a definition is mutated at run time or when
+the module is used as an object.  The hybrid form lists names that stay
+static; the rest become instance fields.  Changing the mode changes the
+class shape and therefore binary compatibility: a client compiled against
+a static export cannot read an instance field.</p>
+
+<h3>14.4 ModuleManager and ModuleInfo</h3>
+
+<p><code>ModuleManager</code> maps a source path to a class name and
+caches <code>ModuleInfo</code> (class, timestamp, exports).  It is the
+single place that decides whether to recompile.  The timestamp check is
+coarse (file mtime); a build system that rewrites a file without changing
+mtime can serve a stale class.  A clean build avoids this.</p>
+
+<h3>14.5 Binary compatibility rules</h3>
+
+<ol>
+<li>Adding an export is compatible; removing one breaks clients.</li>
+<li>Changing a definition from static to instance breaks field access.</li>
+<li>Changing a procedure's arity is a source-level change; the JVM
+descriptor may stay the same, so a stale client fails at run time, not at
+link time.</li>
+<li>Renaming a module changes the class name; treat it as a new library.</li>
+<li>Generated lambda names are not an API; do not reference them.</li>
+</ol>
+
+
+<h2 id="build">15. Build machinery in detail</h2>
+
+<p><code>build.xml</code> is not a convenience wrapper; it is the
+bootstrapping contract.  The compiler is written in Java and Scheme, and
+the Scheme library is compiled by the compiler it is part of.</p>
+
+<h3>15.1 Target graph</h3>
+
+<table class="grid">
+<thead><tr><th>Target</th><th>Depends on</th></tr></thead>
+<tbody>
+<tr><td><code>all</code></td><td>&#8212;</td></tr>
+<tr><td><code>default</code></td><td>&#8212;</td></tr>
+<tr><td><code>classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>run</code></td><td>&#8212;</td></tr>
+<tr><td><code>runw</code></td><td>&#8212;</td></tr>
+<tr><td><code>build-settings</code></td><td>&#8212;</td></tr>
+<tr><td><code>build-tools</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java1</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java2</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java4</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java5</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java6</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java7</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java8</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java1</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java2</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java4</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java5</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java6</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java7</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java8</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java-auto</code></td><td>&#8212;</td></tr>
+<tr><td><code>preprocess</code></td><td>&#8212;</td></tr>
+<tr><td><code>make-char-tables</code></td><td>&#8212;</td></tr>
+<tr><td><code>-make-primvector-source</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-generate-simplevector-files</code></td><td>&#8212;</td></tr>
+<tr><td><code>generate-simplevector-files</code></td><td>&#8212;</td></tr>
+<tr><td><code>kawa.sh</code></td><td>&#8212;</td></tr>
+<tr><td><code>java-classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>lib-scm-classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>slib-scm-classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>script-factory-scheme</code></td><td>&#8212;</td></tr>
+<tr><td><code>jar</code></td><td>&#8212;</td></tr>
+<tr><td><code>kawa.bat</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-build</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-generated-simplevector-files</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-tools</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-dist</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean</code></td><td>&#8212;</td></tr>
+</tbody></table>
+
+<p>The graph has three kinds of edges:</p>
+<ul>
+<li><b>Java first.</b> <code>java-classes</code> compiles the Java sources
+that the Scheme compiler needs before any <code>.scm</code> file can be
+compiled.</li>
+<li><b>Generated sources.</b> <code>generate-simplevector-files</code> and
+<code>make-char-tables</code> create Java sources or tables; they must run
+before the <code>javac</code> that needs them.</li>
+<li><b>Three Scheme batches.</b> <code>lib-scm-classes</code> compiles the
+core library in dependency order.  A clean build must not skip a batch.</li>
+</ul>
+
+<h3>15.2 Why three batches</h3>
+
+<p>The core library is mutually dependent: <code>lists</code> needs
+<code>prim_imports</code>, <code>prim_imports</code> needs low-level
+primitives, and macros need syntax definitions that are themselves
+compiled.  The batches break the cycle at the class level.  They are an
+implementation detail, not a stable API; do not write a build that assumes
+a particular file is in a particular batch.</p>
+
+<h3>15.3 Preprocessing</h3>
+
+<p><code>PreProcess</code> rewrites source before <code>javac</code> and
+before <code>kawac</code>.  It handles conditional compilation and
+lexical substitutions.  The preprocessed tree is under
+<code>kawa/</code>, not the original source directory.  A stack trace that
+points at a preprocessed file is expected; map it back to the source
+before editing.</p>
+
+<h3>15.4 Jar layout</h3>
+
+<p><code>jar</code> depends on <code>classes</code>, creates
+<code>lib/</code> if missing, and packages compiled classes plus
+<code>.scm</code> sources.  The sources are needed because a library can
+be compiled on demand.  A jar without <code>.scm</code> files can run
+already-compiled code but cannot import a library that was not compiled
+into it.</p>
+
+<h3>15.5 Failure modes</h3>
+
+<table class="grid">
+<thead><tr><th>Symptom</th><th>Likely cause</th><th>Check</th></tr></thead>
+<tbody>
+<tr><td><code>cannot convert literal ... to Type path</code></td><td>a library file passes a non-path literal to a typed parameter</td><td>the file and line in the <code>kawac</code> message; type annotation at the call</td></tr>
+<tr><td><code>ClassNotFoundException</code> for a task</td><td><code>kawa.jar</code> missing from Ant's classpath</td><td>the <code>&lt;taskdef&gt;</code> classpath</td></tr>
+<tr><td>stale class after edit</td><td>timestamp check or incremental build</td><td>clean the output tree; recompile the module</td></tr>
+<tr><td>works on Linux, fails on Windows</td><td><code>javac</code> sourcepath uses <code>:</code></td><td>the <code>srcdir</code> attribute; use <code>;</code> or a path element</td></tr>
+<tr><td>missing generated vector class</td><td><code>generate-simplevector-files</code> not run</td><td>the target graph; generated sources present</td></tr>
+</tbody>
+</table>
+
+<h3>15.6 Reproducibility</h3>
+
+<p>A clean build from the same source and JDK should produce the same
+class files except for timestamps and possibly constant-pool order.  The
+tree does not claim bit-for-bit reproducibility.  If you need it, pin the
+JDK, disable timestamp attributes, and sort inputs; none of that is
+implemented here.</p>
+
+
+<h2 id="extend">16. Where to add things, without new files</h2>
+
+<p>The tree is deliberately frozen at the file level: no new
+<code>.java</code> or <code>.scm</code> files, no removed subsystems
+revived.  A patch must fit an existing class or an existing library file.
+This section is a map of the seams.</p>
+
+<h3>16.1 A new Scheme procedure</h3>
+
+<p>Add the definition to the most specific existing <code>.scm</code>
+file, not to <code>prim_imports</code>.  Export it from that module's
+<code>(export ...)</code> list.  If the procedure needs Java, add a
+primitive class only if the tree already has the class; otherwise
+implement it in Scheme over existing primitives.  This keeps the Java
+surface stable.</p>
+
+<h3>16.2 A new syntax form</h3>
+
+<p>Add a class under <code>kawa/standard</code> only if the tree already
+has a suitable class file; the rule forbids new files.  In practice, fold
+the form into an existing syntax class's <code>translate</code> dispatch,
+and register it in <code>Scheme</code>'s syntax table.  A form that needs
+a new IR node is out of scope: that would require a new
+<code>gnu.expr</code> class and a new pass.</p>
+
+<h3>16.3 A new primitive</h3>
+
+<p>Primitives live in <code>gnu.kawa.functions</code>.  Add a method to an
+existing primitive class or reuse <code>PrimProcedure</code> around a
+static method.  Do not create a new class per primitive; the existing
+classes are already coarse-grained.  Register the name in the library
+module that exports it.</p>
+
+<h3>16.4 A reader extension</h3>
+
+<p>Add a <code>ReaderDispatch</code> to a <code>ReadTable</code>, or
+extend an existing dispatch in <code>LispReader</code>.  Do not change the
+default table for all users; create a derived table and install it only
+for the language that needs it.  A reader extension must attach a source
+position, or diagnostics degrade.</p>
+
+<h3>16.5 A compiler fix</h3>
+
+<p>Fix the earliest pass that owns the invariant.  For example, a wrong
+type is a <code>TypeCheck</code>/<code>Semantics</code> issue, not a
+<code>CodeGen</code> issue; fixing it in <code>CodeGen</code> hides the
+bug and breaks other targets.  Add a comment with the invariant and the
+failing shape; the tree has no unit-test framework, so the library itself
+is the regression test.</p>
+
+<h3>16.6 A build fix</h3>
+
+<p>Prefer changing an existing target's dependencies over adding a target.
+The target graph is small; a new target is easy to leave out of
+<code>all</code>.  If a target writes generated sources, make it run before
+the <code>javac</code> that consumes them, and make <code>clean</code>
+remove them.</p>
+
+
+<h2 id="tombstones">17. Tombstones: what the trim took</h2>
+
+<p>The tree is Scheme-only.  The following subsystems are gone; their
+names may still appear in frozen documents, comments, or dead reflection
+paths.  Do not treat a mention as an invitation to restore them.</p>
+
+<table class="grid">
+<thead><tr><th>Removed</th><th>What it was</th><th>Residue you may still see</th></tr></thead>
+<tbody>
+<tr><td>JEmacs / EmacsLisp</td><td>Emacs Lisp runtime and editor</td><td><code>TODO.old</code>, comments, language names</td></tr>
+<tr><td>BRL / KRL</td><td>rule-based languages</td><td>historical docs, syntax remnants</td></tr>
+<tr><td>XQuery / XML</td><td>XML query language and tree types</td><td><code>gnu.kawa.xml</code> mentions in old docs</td></tr>
+<tr><td>HTTP server / servlets</td><td>web server and servlet integration</td><td><code>--servlet</code> option text</td></tr>
+<tr><td>Swing GUI / applet</td><td>desktop console and applet</td><td><code>-w</code>, <code>--applet</code>, <code>startGuiConsole</code></td></tr>
+<tr><td>DomTerm</td><td>terminal emulator integration</td><td><code>--domterm</code> option fragments</td></tr>
+<tr><td>Javafx console</td><td>JavaFX console</td><td><code>startJfxConsole</code> dead reflection</td></tr>
+<tr><td>Common Lisp / ELisp languages</td><td>other language front ends</td><td><code>Language.detect</code> fallback</td></tr>
+</tbody>
+</table>
+
+<p>The trim removed files, not behavior contracts inside remaining files.
+A dead branch that mentions a removed subsystem is a documentation defect,
+not a working feature.  The bug register records the ones that are
+user-visible.</p>
+
+
+<h2 id="bugs">18. Bug register and the robustness audit</h2>
+
+<p>This chapter is a static audit, not a test report.  Each entry names the
+class and method, the invariant it violates, the observed or expected
+failure, and whether it is fixed in this tree.  "Fixed" means the patch is
+in this tree; "open" means the tree
+still contains the defect.  No entry claims a dynamic reproduction unless
+it says so.</p>
+
+<h3>18.1 What the first robustness pass changed</h3>
+
+<p>The first pass was defensive: make null inputs fail with a useful
+exception instead of a <code>NullPointerException</code> deep in a caller.
+It touched property lookup, namespace printing, option parsing, and the
+jar target.  These are the kind of fixes that do not change normal
+behavior and are safe to carry forward.</p>
+
+<h3>18.2 What the second pass changed</h3>
+
+<p>The second pass was structural: make the build and the public entry
+points survive a missing property, an empty argument, or a missing output
+directory.  It added fallbacks rather than new abstractions.  It did not
+attempt the numeric hash fix or the interrupt-policy fix, because both
+change observable semantics and need a decision, not a patch.</p>
+
+<h3>18.3 Register</h3>
+
+<table class="grid small">
+<thead><tr><th>ID</th><th>Location</th><th>Severity</th><th>Status</th><th>Analysis and fix</th></tr></thead>
+<tbody>
+<tr><td>B-01</td><td><code>gnu.kawa.io.Path.userDirPath</code></td><td>medium</td><td>fixed</td><td><code>System.getProperty("user.dir")</code> can return <code>null</code> in a sandbox or a servlet container.  The patch uses <code>getProperty("user.dir", ".")</code>, so a relative path resolves against the process directory instead of throwing.  Remaining risk: a security manager can still deny the property; the fallback covers the common case, not every case.</td></tr>
+<tr><td>B-02</td><td><code>gnu.mapping.Namespace.toString</code></td><td>low</td><td>fixed</td><td>A namespace with no prefix dereferenced <code>prefix.length()</code>.  The patch tests <code>prefix != null &amp;&amp; prefix.length() != 0</code>.  A null prefix now prints as an empty prefix, which is the intended default.</td></tr>
+<tr><td>B-03</td><td><code>gnu.kawa.io.PrettyWriter</code> option parsing</td><td>medium</td><td>fixed</td><td>A malformed width/indent argument could leave the writer with zero width or a negative indent.  The patch parses defensively and falls back to width 80, indent -1.  This preserves output for valid input and prevents a divide-by-zero or an infinite line.</td></tr>
+<tr><td>B-04</td><td><code>kawa.standard.IfFeature</code> property lookup</td><td>low</td><td>fixed</td><td>An absent OS property produced a null string and a misleading <code>cond-expand</code> result.  The patch defaults to the empty string, so the feature test fails cleanly instead of matching a null.</td></tr>
+<tr><td>B-05</td><td><code>build.xml</code> <code>jar</code> target</td><td>high</td><td>fixed</td><td>The target did not depend on <code>classes</code> and did not create <code>lib/</code>.  A clean tree failed with "no classes to package" or a missing directory.  The patch adds the dependency and <code>mkdir</code>; a clean build now reaches the jar step.</td></tr>
+<tr><td>B-06</td><td><code>kawa.repl.printOptions</code></td><td>medium</td><td>open</td><td>Still advertises <code>-w</code>, <code>--applet</code>, <code>--servlet</code>, and the <code>runw</code> path.  The classes behind them are trimmed, so the option either does nothing or fails with a reflection error.  Fix: remove the text or make the option print "not available in this build" before exiting.  This is a documentation/UX bug, not a compiler bug.</td></tr>
+<tr><td>B-07</td><td><code>gnu.math.Complex</code>, <code>RatNum</code>, <code>Quaternion</code></td><td>high</td><td>open</td><td><code>equals</code> is value equality but <code>hashCode</code> is identity (inherited).  Equal numbers can hash differently, so a <code>HashMap</code> lookup by an equal number misses.  A per-class hash is not enough: the tower must agree on a canonical hash for exact/inexact representatives.  Fix needs a tower-wide decision and a compatibility note; see TODO.old.</td></tr>
+<tr><td>B-08</td><td><code>gnu.mapping.Promise.getValue</code></td><td>medium</td><td>open</td><td>Catches <code>InterruptedException</code> and retries the wait.  A thread blocked in <code>force</code> cannot be cancelled by interrupt.  This is a deliberate protocol choice in some Lisp runtimes, but it is hostile to thread pools.  Fix: restore the interrupt flag and throw a wrapped interruption, or document the non-cancellable contract.  The TODO records it as a decision, not a typo.</td></tr>
+<tr><td>B-09</td><td><code>gnu.mapping.QueueReader.read</code></td><td>medium</td><td>open</td><td>Same interrupt-swallowing pattern as B-08.  A reader thread waiting for a queue item cannot be stopped.  The same decision applies; do not fix one without the other, or the runtime will have two policies.</td></tr>
+<tr><td>B-10</td><td><code>gnu.mapping.Values.print</code></td><td>low</td><td>open</td><td>Printing forces <code>readable=true</code> regardless of the caller's mode.  A value tree printed by <code>display</code> can look like <code>write</code> output.  Fix: pass the readable flag through; this is small but changes output, so it belongs with a printing audit.</td></tr>
+<tr><td>B-11</td><td><code>gnu.mapping.CallContext.getRestPlainList</code></td><td>low</td><td>open</td><td>Contains an <code>if (false)</code> branch, so the fast path is dead and the slow path always runs.  Not a correctness bug, but it hides the intended optimization and misleads a reader.  Fix: remove the dead branch or implement the condition.</td></tr>
+<tr><td>B-12</td><td><code>gnu.kawa.io.CharArrayInPort.reset</code></td><td>low</td><td>open</td><td>A branch is unreachable, so a reset after a partial read can take the wrong path.  The class is used for in-memory input; a test that reads, resets, and reads again is the right regression.  Fix: simplify the state machine and test both directions.</td></tr>
+<tr><td>B-13</td><td><code>kawa.Telnet.main</code> port parsing</td><td>medium</td><td>open</td><td><code>Integer.parseInt</code> on the port argument is unguarded.  A non-numeric port throws <code>NumberFormatException</code> and prints a stack trace instead of usage.  Fix: validate range 1..65535 and print a one-line error; this is a small, safe patch.</td></tr>
+<tr><td>B-14</td><td><code>gnu.kawa.io.FilePath.valueOf("file:foo")</code></td><td>medium</td><td>open</td><td>A non-hierarchical URI has no path component; <code>URI.getPath()</code> returns null and the conversion can throw <code>IllegalArgumentException</code>.  Fix: reject non-hierarchical URIs with a <code>SyntaxException</code> that names the URI, or treat the scheme-specific part as a relative path.  Do not silently turn it into the current directory.</td></tr>
+<tr><td>B-15</td><td><code>build.xml</code> <code>javac</code> <code>srcdir</code></td><td>medium</td><td>open</td><td><code>srcdir="${build.preprocessed}:${src.dir}"</code> assumes a colon path separator.  On Windows the separator is <code>;</code>, and the second directory is misparsed.  Fix: use a <code>&lt;path&gt;</code> element or a property set per platform.  A Linux-only build will not catch this.</td></tr>
+<tr><td>B-16</td><td><code>build.xml</code> <code>clean</code></td><td>low</td><td>open</td><td><code>clean</code> does not remove generated vector sources or character tables.  A rebuild can reuse stale generated code, which looks like a compiler bug.  Fix: delete the generated directories and the preprocessed tree, then rebuild from source.</td></tr>
+<tr><td>B-17</td><td><code>kawa.lib.misc</code> <code>base-uri</code></td><td>low</td><td>open</td><td>Answers only the "no node" case.  The XML node protocol is trimmed, so a real base URI cannot be computed.  Fix: return <code>#f</code> consistently or document the limitation; do not pretend to support nodes.</td></tr>
+<tr><td>B-18</td><td><code>gnu.expr.Language.detect</code></td><td>low</td><td>open</td><td>The <code>kawa:LANG</code> escape hatch resolves only the four registered Scheme names; any other language returns null.  Callers use the result without a null check in some paths.  Fix: return a <code>Language</code> or throw a named "unknown language" error at the call site, not a bare null.</td></tr>
+<tr><td>B-19</td><td><code>gnu.expr.ModuleManager</code></td><td>low</td><td>design</td><td>Recompilation is keyed to file modification time.  A tool that rewrites a source without changing mtime can serve a stale class.  This is acceptable for an interactive build, but a batch build should use a clean output tree.  Not a code bug; a build-contract caveat.</td></tr>
+<tr><td>B-20</td><td><code>kawa.repl</code> GUI reflection</td><td>low</td><td>open</td><td><code>startJfxConsole()</code>, <code>startGuiConsole("swing")</code>, and the <code>javafx</code> branch of <code>browseManual</code> can only throw <code>ClassNotFoundException</code> in this tree.  They are retained for diff size.  Fix: delete the branches or guard them behind a feature check; a user who types the option should get a clear "not built" message.</td></tr>
+<tr><td>B-21</td><td><code>kawa/lib/misc.scm</code> <code>base-uri</code></td><td>high</td><td>fixed</td><td>The reported build failure <code>cannot convert literal (of type &lt;null&gt;) to Type path</code> came from a typed <code>let</code> whose optional <code>node</code> could be <code>#!null</code>.  The patch keeps the null branch outside the typed binding and returns <code>#f</code> when a node is supplied; the no-node branch still returns the current path.  This is a source-level fix, not a compiler relaxation: a null literal still cannot satisfy a path type.</td></tr>
+</tbody>
+</table>
+
+<h3>18.4 Cross-cutting findings</h3>
+
+<ol>
+<li><b>Interrupt policy is split.</b> Two classes swallow interrupts; other blocking paths do not.  A thread pool sees inconsistent cancellation.  Decide one policy and apply it in both places.</li>
+<li><b>Numeric equality is split.</b> Value equality plus identity hash is invisible until a hash-based collection is used.  It is a library-level defect, not a compiler one.</li>
+<li><b>Build portability is untested.</b> The colon path separator is a Linux assumption; the generated-source clean gap is a rebuild assumption.  Both are cheap to fix and easy to regress.</li>
+<li><b>Dead code is documentation debt.</b> <code>if (false)</code>, unreachable reset branches, and trimmed-feature options make the source lie to a reader.  They are low severity but high confusion.</li>
+<li><b>Source positions degrade across macros.</b> This is a design limit, not a defect, but every new syntax class must attach a position or diagnostics get worse.</li>
+</ol>
+
+
+<h2 id="open">19. Open items and the frozen TODO</h2>
+
+<p><code>TODO.old</code>, <code>NEWS.old</code>, <code>ANNOUNCE.old</code>,
+and <code>INSTALL.old</code> are frozen historical documents.  They are
+kept for provenance and are not a task list.  The live documents are
+<code>CHANGELOG</code>, <code>USER-MANUAL.html</code>, and this file.
+Renaming the historical files to <code>.old</code> is deliberate: a reader
+should not mistake an upstream wish list for a promise of this tree.</p>
+
+<h3>19.1 Tree-specific TODO items and their status</h3>
+
+<table class="grid">
+<thead><tr><th>Item in <code>TODO.old</code></th><th>Status</th><th>Where it stands</th></tr></thead>
+<tbody>
+<tr><td><code>repl</code> advertises <code>-w</code> although the GUI is gone</td><td>open</td><td>B-06; text still present, no working implementation</td></tr>
+<tr><td><code>startJfxConsole</code> / Swing / javafx manual branch</td><td>open</td><td>B-20; dead reflection retained for diff size</td></tr>
+<tr><td><code>base-uri</code> answers only the no-node case</td><td>open</td><td>B-17; XML node protocol trimmed</td></tr>
+<tr><td><code>Language.detect</code> generic escape hatch</td><td>open</td><td>B-18; only scheme/r5rs/r6rs/r7rs registered</td></tr>
+<tr><td>numeric <code>hashCode</code> missing</td><td>open</td><td>B-07; needs a tower-wide decision</td></tr>
+<tr><td><code>Promise</code>/<code>QueueReader</code> interrupt policy</td><td>open</td><td>B-08, B-09; documented, not changed</td></tr>
+</tbody>
+</table>
+
+<h3>19.2 Items that are now historical only</h3>
+
+<p>The rest of <code>TODO.old</code> is a grab-bag of upstream ideas:
+unsafe anonymous classes, splicing optimizations, SRFI-46, a
+<code>javax.script.Invocable</code> implementation, Parboiled, JEmacs bug
+lists, and old Kawa 1.12 notes.  None of them is actionable in a
+Scheme-only tree without adding files or subsystems, which the trim
+forbids.  Treat them as provenance, not backlog.</p>
+
+<h3>19.3 Decisions a maintainer still owes</h3>
+
+<ol>
+<li>Whether to make the runtime interruptible; if yes, both B-08 and B-09
+change together.</li>
+<li>Whether numeric hash is canonical across exact/inexact representations;
+if yes, document the equality contract and test hash-based collections.</li>
+<li>Whether dead GUI/option paths are removed or made explicit errors; either
+is better than the current silent failure.</li>
+<li>Whether the build claims Windows support; if yes, fix B-15 and add a
+path-separator check.</li>
+</ol>
+
+
+<h2 id="appendix-a">Appendix A: complete class index</h2>
+
+<p>One table per package, one row per Java source file.  The row is the
+file stem, which is the public type name for almost every file in this
+tree.  Nested and anonymous classes are not listed; they are
+implementation details of their enclosing file.  Of the 548 Java source
+files, 547 are actual type files; <code>kawa/lib/package-info.java</code>
+is documentation only and has no row.</p>
+
+<h3 id="pkg-gnu-bytecode">gnu.bytecode <span class="small">(60 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>Access</code></td></tr>
+<tr><td><code>AnnotationDefaultAttr</code></td></tr>
+<tr><td><code>AnnotationEntry</code></td></tr>
+<tr><td><code>ArrayClassLoader</code></td></tr>
+<tr><td><code>ArrayType</code></td></tr>
+<tr><td><code>AttrContainer</code></td></tr>
+<tr><td><code>Attribute</code></td></tr>
+<tr><td><code>ClassFileInput</code></td></tr>
+<tr><td><code>ClassType</code></td></tr>
+<tr><td><code>ClassTypeWriter</code></td></tr>
+<tr><td><code>CodeAttr</code></td></tr>
+<tr><td><code>ConstantPool</code></td></tr>
+<tr><td><code>ConstantValueAttr</code></td></tr>
+<tr><td><code>CpoolClass</code></td></tr>
+<tr><td><code>CpoolEntry</code></td></tr>
+<tr><td><code>CpoolInvokeDynamic</code></td></tr>
+<tr><td><code>CpoolMethodHandle</code></td></tr>
+<tr><td><code>CpoolMethodType</code></td></tr>
+<tr><td><code>CpoolNameAndType</code></td></tr>
+<tr><td><code>CpoolRef</code></td></tr>
+<tr><td><code>CpoolString</code></td></tr>
+<tr><td><code>CpoolUtf8</code></td></tr>
+<tr><td><code>CpoolValue1</code></td></tr>
+<tr><td><code>CpoolValue2</code></td></tr>
+<tr><td><code>EnclosingMethodAttr</code></td></tr>
+<tr><td><code>ExceptionsAttr</code></td></tr>
+<tr><td><code>ExitableBlock</code></td></tr>
+<tr><td><code>Field</code></td></tr>
+<tr><td><code>Filter</code></td></tr>
+<tr><td><code>IfState</code></td></tr>
+<tr><td><code>InnerClassesAttr</code></td></tr>
+<tr><td><code>Label</code></td></tr>
+<tr><td><code>LineNumbersAttr</code></td></tr>
+<tr><td><code>ListCodeSize</code></td></tr>
+<tr><td><code>LocalVarsAttr</code></td></tr>
+<tr><td><code>Location</code></td></tr>
+<tr><td><code>Member</code></td></tr>
+<tr><td><code>Method</code></td></tr>
+<tr><td><code>MiscAttr</code></td></tr>
+<tr><td><code>ObjectType</code></td></tr>
+<tr><td><code>ParameterizedType</code></td></tr>
+<tr><td><code>PrimType</code></td></tr>
+<tr><td><code>RuntimeAnnotationsAttr</code></td></tr>
+<tr><td><code>RuntimeParameterAnnotationsAttr</code></td></tr>
+<tr><td><code>Scope</code></td></tr>
+<tr><td><code>SignatureAttr</code></td></tr>
+<tr><td><code>SourceDebugExtAttr</code></td></tr>
+<tr><td><code>SourceFileAttr</code></td></tr>
+<tr><td><code>SpecialObjectType</code></td></tr>
+<tr><td><code>StackMapTableAttr</code></td></tr>
+<tr><td><code>SwitchState</code></td></tr>
+<tr><td><code>TryState</code></td></tr>
+<tr><td><code>Type</code></td></tr>
+<tr><td><code>TypeVariable</code></td></tr>
+<tr><td><code>UninitializedType</code></td></tr>
+<tr><td><code>VarEnumerator</code></td></tr>
+<tr><td><code>Variable</code></td></tr>
+<tr><td><code>ZipArchive</code></td></tr>
+<tr><td><code>ZipLoader</code></td></tr>
+<tr><td><code>dump</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-expr">gnu.expr <span class="small">(77 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>ANormalize</code></td></tr>
+<tr><td><code>AbstractScriptEngineFactory</code></td></tr>
+<tr><td><code>AccessExp</code></td></tr>
+<tr><td><code>ApplicationMainSupport</code></td></tr>
+<tr><td><code>ApplyExp</code></td></tr>
+<tr><td><code>BeginExp</code></td></tr>
+<tr><td><code>BindingInitializer</code></td></tr>
+<tr><td><code>BlockExp</code></td></tr>
+<tr><td><code>BuiltinEnvironment</code></td></tr>
+<tr><td><code>CanFinishMap</code></td></tr>
+<tr><td><code>CaseExp</code></td></tr>
+<tr><td><code>CatchClause</code></td></tr>
+<tr><td><code>ChainLambdas</code></td></tr>
+<tr><td><code>CheckedTarget</code></td></tr>
+<tr><td><code>ClassExp</code></td></tr>
+<tr><td><code>ClassInitializer</code></td></tr>
+<tr><td><code>CommandCompleter</code></td></tr>
+<tr><td><code>Compilation</code></td></tr>
+<tr><td><code>CompiledModule</code></td></tr>
+<tr><td><code>CompiledProc</code></td></tr>
+<tr><td><code>ConditionalTarget</code></td></tr>
+<tr><td><code>ConsumerTarget</code></td></tr>
+<tr><td><code>Declaration</code></td></tr>
+<tr><td><code>ErrorExp</code></td></tr>
+<tr><td><code>ExitExp</code></td></tr>
+<tr><td><code>ExpExpVisitor</code></td></tr>
+<tr><td><code>ExpVisitor</code></td></tr>
+<tr><td><code>Expression</code></td></tr>
+<tr><td><code>FindCapturedVars</code></td></tr>
+<tr><td><code>FindTailCalls</code></td></tr>
+<tr><td><code>FluidLetExp</code></td></tr>
+<tr><td><code>GenericProc</code></td></tr>
+<tr><td><code>HasOwningField</code></td></tr>
+<tr><td><code>IfExp</code></td></tr>
+<tr><td><code>IgnoreTarget</code></td></tr>
+<tr><td><code>Initializer</code></td></tr>
+<tr><td><code>InlineCalls</code></td></tr>
+<tr><td><code>Inlineable</code></td></tr>
+<tr><td><code>KawaConvert</code></td></tr>
+<tr><td><code>KawaScriptBindings</code></td></tr>
+<tr><td><code>KawaScriptEngine</code></td></tr>
+<tr><td><code>Keyword</code></td></tr>
+<tr><td><code>LambdaExp</code></td></tr>
+<tr><td><code>LangExp</code></td></tr>
+<tr><td><code>Language</code></td></tr>
+<tr><td><code>LetExp</code></td></tr>
+<tr><td><code>LitTable</code></td></tr>
+<tr><td><code>Literal</code></td></tr>
+<tr><td><code>Mangling</code></td></tr>
+<tr><td><code>ModuleBody</code></td></tr>
+<tr><td><code>ModuleContext</code></td></tr>
+<tr><td><code>ModuleExp</code></td></tr>
+<tr><td><code>ModuleInfo</code></td></tr>
+<tr><td><code>ModuleManager</code></td></tr>
+<tr><td><code>ModuleSet</code></td></tr>
+<tr><td><code>NameLookup</code></td></tr>
+<tr><td><code>ObjectExp</code></td></tr>
+<tr><td><code>PairClassType</code></td></tr>
+<tr><td><code>PrimProcedure</code></td></tr>
+<tr><td><code>ProcInitializer</code></td></tr>
+<tr><td><code>PushApply</code></td></tr>
+<tr><td><code>QuoteExp</code></td></tr>
+<tr><td><code>ReferenceExp</code></td></tr>
+<tr><td><code>ResolveNames</code></td></tr>
+<tr><td><code>RunnableModule</code></td></tr>
+<tr><td><code>ScopeExp</code></td></tr>
+<tr><td><code>SetExp</code></td></tr>
+<tr><td><code>SourceName</code></td></tr>
+<tr><td><code>Special</code></td></tr>
+<tr><td><code>StackTarget</code></td></tr>
+<tr><td><code>Symbols</code></td></tr>
+<tr><td><code>SynchronizedExp</code></td></tr>
+<tr><td><code>Target</code></td></tr>
+<tr><td><code>ThisExp</code></td></tr>
+<tr><td><code>TryExp</code></td></tr>
+<tr><td><code>TypeValue</code></td></tr>
+<tr><td><code>VarValueTracker</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-lists">gnu.lists <span class="small">(55 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>AVector</code></td></tr>
+<tr><td><code>AbstractCharVector</code></td></tr>
+<tr><td><code>AbstractSequence</code></td></tr>
+<tr><td><code>Array</code></td></tr>
+<tr><td><code>Arrays</code></td></tr>
+<tr><td><code>AttributePredicate</code></td></tr>
+<tr><td><code>Blob</code></td></tr>
+<tr><td><code>CharBuffer</code></td></tr>
+<tr><td><code>CharSeq</code></td></tr>
+<tr><td><code>CharVector</code></td></tr>
+<tr><td><code>ComposedArray</code></td></tr>
+<tr><td><code>Consumable</code></td></tr>
+<tr><td><code>Consumer</code></td></tr>
+<tr><td><code>ConsumerWriter</code></td></tr>
+<tr><td><code>Convert</code></td></tr>
+<tr><td><code>ElementPredicate</code></td></tr>
+<tr><td><code>EmptyList</code></td></tr>
+<tr><td><code>EofClass</code></td></tr>
+<tr><td><code>ExtPosition</code></td></tr>
+<tr><td><code>ExtSequence</code></td></tr>
+<tr><td><code>FString</code></td></tr>
+<tr><td><code>FilterConsumer</code></td></tr>
+<tr><td><code>FlattenedArray</code></td></tr>
+<tr><td><code>GVector</code></td></tr>
+<tr><td><code>GeneralArray</code></td></tr>
+<tr><td><code>GeneralArray1</code></td></tr>
+<tr><td><code>IString</code></td></tr>
+<tr><td><code>ImmutablePair</code></td></tr>
+<tr><td><code>IndirectIndexedSeq</code></td></tr>
+<tr><td><code>IntSequence</code></td></tr>
+<tr><td><code>ItemPredicate</code></td></tr>
+<tr><td><code>LList</code></td></tr>
+<tr><td><code>LListPosition</code></td></tr>
+<tr><td><code>NodePredicate</code></td></tr>
+<tr><td><code>Pair</code></td></tr>
+<tr><td><code>PairWithPosition</code></td></tr>
+<tr><td><code>PositionConsumer</code></td></tr>
+<tr><td><code>PositionManager</code></td></tr>
+<tr><td><code>PrimIntegerVector</code></td></tr>
+<tr><td><code>PrintConsumer</code></td></tr>
+<tr><td><code>RAPair</code></td></tr>
+<tr><td><code>Range</code></td></tr>
+<tr><td><code>SeqPosition</code></td></tr>
+<tr><td><code>Sequence</code></td></tr>
+<tr><td><code>Sequences</code></td></tr>
+<tr><td><code>SimpleVector</code></td></tr>
+<tr><td><code>StableManager</code></td></tr>
+<tr><td><code>Strings</code></td></tr>
+<tr><td><code>SubSequence</code></td></tr>
+<tr><td><code>TransformedArray</code></td></tr>
+<tr><td><code>TreeList</code></td></tr>
+<tr><td><code>TreePosition</code></td></tr>
+<tr><td><code>UnescapedData</code></td></tr>
+<tr><td><code>VoidConsumer</code></td></tr>
+<tr><td><code>XConsumer</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-mapping">gnu.mapping <span class="small">(57 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>ArgList</code></td></tr>
+<tr><td><code>ArgListBuilder</code></td></tr>
+<tr><td><code>ArgListImpl</code></td></tr>
+<tr><td><code>ArgListPair</code></td></tr>
+<tr><td><code>ArgListVector</code></td></tr>
+<tr><td><code>CallContext</code></td></tr>
+<tr><td><code>ConstrainedLocation</code></td></tr>
+<tr><td><code>DynamicLocation</code></td></tr>
+<tr><td><code>Environment</code></td></tr>
+<tr><td><code>EnvironmentKey</code></td></tr>
+<tr><td><code>Future</code></td></tr>
+<tr><td><code>HasNamedParts</code></td></tr>
+<tr><td><code>HasSetter</code></td></tr>
+<tr><td><code>IndirectableLocation</code></td></tr>
+<tr><td><code>InheritingEnvironment</code></td></tr>
+<tr><td><code>KeyPair</code></td></tr>
+<tr><td><code>Lazy</code></td></tr>
+<tr><td><code>LazyPropertyKey</code></td></tr>
+<tr><td><code>Location</code></td></tr>
+<tr><td><code>LocationEnumeration</code></td></tr>
+<tr><td><code>LocationProc</code></td></tr>
+<tr><td><code>MethodProc</code></td></tr>
+<tr><td><code>Named</code></td></tr>
+<tr><td><code>NamedLocation</code></td></tr>
+<tr><td><code>Namespace</code></td></tr>
+<tr><td><code>PlainLocation</code></td></tr>
+<tr><td><code>ProcLocation</code></td></tr>
+<tr><td><code>Procedure</code></td></tr>
+<tr><td><code>Procedure0</code></td></tr>
+<tr><td><code>Procedure0or1</code></td></tr>
+<tr><td><code>Procedure1</code></td></tr>
+<tr><td><code>Procedure1or2</code></td></tr>
+<tr><td><code>Procedure2</code></td></tr>
+<tr><td><code>Procedure3</code></td></tr>
+<tr><td><code>Procedure4</code></td></tr>
+<tr><td><code>ProcedureN</code></td></tr>
+<tr><td><code>Promise</code></td></tr>
+<tr><td><code>PropertyKey</code></td></tr>
+<tr><td><code>PropertyLocation</code></td></tr>
+<tr><td><code>PropertySet</code></td></tr>
+<tr><td><code>ReadOnlyLocation</code></td></tr>
+<tr><td><code>RunnableClosure</code></td></tr>
+<tr><td><code>Setter</code></td></tr>
+<tr><td><code>Setter0</code></td></tr>
+<tr><td><code>Setter1</code></td></tr>
+<tr><td><code>SharedLocation</code></td></tr>
+<tr><td><code>SimpleEnvironment</code></td></tr>
+<tr><td><code>SimpleSymbol</code></td></tr>
+<tr><td><code>Symbol</code></td></tr>
+<tr><td><code>Table2D</code></td></tr>
+<tr><td><code>ThreadLocation</code></td></tr>
+<tr><td><code>UnboundLocationException</code></td></tr>
+<tr><td><code>ValueStack</code></td></tr>
+<tr><td><code>Values</code></td></tr>
+<tr><td><code>WrappedException</code></td></tr>
+<tr><td><code>WrongArguments</code></td></tr>
+<tr><td><code>WrongType</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-math">gnu.math <span class="small">(31 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>BaseUnit</code></td></tr>
+<tr><td><code>BitOps</code></td></tr>
+<tr><td><code>CComplex</code></td></tr>
+<tr><td><code>CQuantity</code></td></tr>
+<tr><td><code>CQuaternion</code></td></tr>
+<tr><td><code>Complex</code></td></tr>
+<tr><td><code>DComplex</code></td></tr>
+<tr><td><code>DFloNum</code></td></tr>
+<tr><td><code>DQuantity</code></td></tr>
+<tr><td><code>DQuaternion</code></td></tr>
+<tr><td><code>DateTime</code></td></tr>
+<tr><td><code>Dimensions</code></td></tr>
+<tr><td><code>Duration</code></td></tr>
+<tr><td><code>ExponentialFormat</code></td></tr>
+<tr><td><code>FixedRealFormat</code></td></tr>
+<tr><td><code>IntFraction</code></td></tr>
+<tr><td><code>IntNum</code></td></tr>
+<tr><td><code>MPN</code></td></tr>
+<tr><td><code>MulUnit</code></td></tr>
+<tr><td><code>NamedUnit</code></td></tr>
+<tr><td><code>Numeric</code></td></tr>
+<tr><td><code>Quantity</code></td></tr>
+<tr><td><code>Quaternion</code></td></tr>
+<tr><td><code>RatNum</code></td></tr>
+<tr><td><code>RealNum</code></td></tr>
+<tr><td><code>UByte</code></td></tr>
+<tr><td><code>UInt</code></td></tr>
+<tr><td><code>ULong</code></td></tr>
+<tr><td><code>UShort</code></td></tr>
+<tr><td><code>Unit</code></td></tr>
+<tr><td><code>UnsignedPrim</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-text">gnu.text <span class="small">(12 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>Char</code></td></tr>
+<tr><td><code>Lexer</code></td></tr>
+<tr><td><code>NamedCharTable</code></td></tr>
+<tr><td><code>Options</code></td></tr>
+<tr><td><code>ResourceStreamHandler</code></td></tr>
+<tr><td><code>SourceError</code></td></tr>
+<tr><td><code>SourceLocator</code></td></tr>
+<tr><td><code>SourceMapper</code></td></tr>
+<tr><td><code>SourceMessages</code></td></tr>
+<tr><td><code>StandardNamedChars</code></td></tr>
+<tr><td><code>StringCursor</code></td></tr>
+<tr><td><code>SyntaxException</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-lispexpr">gnu.kawa.lispexpr <span class="small">(27 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>BracketApply</code></td></tr>
+<tr><td><code>ClassNamespace</code></td></tr>
+<tr><td><code>DefineNamespace</code></td></tr>
+<tr><td><code>GenArrayType</code></td></tr>
+<tr><td><code>LangObjType</code></td></tr>
+<tr><td><code>LangPrimType</code></td></tr>
+<tr><td><code>LispLanguage</code></td></tr>
+<tr><td><code>LispReader</code></td></tr>
+<tr><td><code>ReadTable</code></td></tr>
+<tr><td><code>ReadTableEntry</code></td></tr>
+<tr><td><code>ReaderColon</code></td></tr>
+<tr><td><code>ReaderConstituent</code></td></tr>
+<tr><td><code>ReaderDispatch</code></td></tr>
+<tr><td><code>ReaderDispatchMacro</code></td></tr>
+<tr><td><code>ReaderDispatchMisc</code></td></tr>
+<tr><td><code>ReaderDispatchSyntaxQuote</code></td></tr>
+<tr><td><code>ReaderExtendedLiteral</code></td></tr>
+<tr><td><code>ReaderIgnoreRestOfLine</code></td></tr>
+<tr><td><code>ReaderMacro</code></td></tr>
+<tr><td><code>ReaderMisc</code></td></tr>
+<tr><td><code>ReaderNestedComment</code></td></tr>
+<tr><td><code>ReaderParens</code></td></tr>
+<tr><td><code>ReaderQuote</code></td></tr>
+<tr><td><code>ReaderString</code></td></tr>
+<tr><td><code>ReaderTypespec</code></td></tr>
+<tr><td><code>ReaderVector</code></td></tr>
+<tr><td><code>SeqSizeType</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-io">gnu.kawa.io <span class="small">(19 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>BinaryInPort</code></td></tr>
+<tr><td><code>BinaryOutPort</code></td></tr>
+<tr><td><code>CharArrayInPort</code></td></tr>
+<tr><td><code>CharArrayOutPort</code></td></tr>
+<tr><td><code>CheckConsole</code></td></tr>
+<tr><td><code>FilePath</code></td></tr>
+<tr><td><code>InPort</code></td></tr>
+<tr><td><code>LogWriter</code></td></tr>
+<tr><td><code>NBufferedInputStream</code></td></tr>
+<tr><td><code>NullReader</code></td></tr>
+<tr><td><code>OutPort</code></td></tr>
+<tr><td><code>Path</code></td></tr>
+<tr><td><code>PrettyWriter</code></td></tr>
+<tr><td><code>QueueReader</code></td></tr>
+<tr><td><code>TermErrorStream</code></td></tr>
+<tr><td><code>TtyInPort</code></td></tr>
+<tr><td><code>URIPath</code></td></tr>
+<tr><td><code>URLPath</code></td></tr>
+<tr><td><code>WriterManager</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-functions">gnu.kawa.functions <span class="small">(58 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>AddOp</code></td></tr>
+<tr><td><code>AppendValues</code></td></tr>
+<tr><td><code>Apply</code></td></tr>
+<tr><td><code>ApplyToArgs</code></td></tr>
+<tr><td><code>ApplyWithValues</code></td></tr>
+<tr><td><code>ArithOp</code></td></tr>
+<tr><td><code>Arithmetic</code></td></tr>
+<tr><td><code>ArrayPrint</code></td></tr>
+<tr><td><code>ArrayRef</code></td></tr>
+<tr><td><code>ArraySet</code></td></tr>
+<tr><td><code>Arrays</code></td></tr>
+<tr><td><code>BitwiseOp</code></td></tr>
+<tr><td><code>CallCC</code></td></tr>
+<tr><td><code>CallWithValues</code></td></tr>
+<tr><td><code>CompilationHelpers</code></td></tr>
+<tr><td><code>CompileArith</code></td></tr>
+<tr><td><code>CompileMisc</code></td></tr>
+<tr><td><code>CompileNamedPart</code></td></tr>
+<tr><td><code>CompileProcess</code></td></tr>
+<tr><td><code>CompileValues</code></td></tr>
+<tr><td><code>ConstantFunction0</code></td></tr>
+<tr><td><code>Convert</code></td></tr>
+<tr><td><code>Curry1</code></td></tr>
+<tr><td><code>CurryExp</code></td></tr>
+<tr><td><code>DisplayFormat</code></td></tr>
+<tr><td><code>DivideOp</code></td></tr>
+<tr><td><code>Expt</code></td></tr>
+<tr><td><code>Format</code></td></tr>
+<tr><td><code>GetModuleClass</code></td></tr>
+<tr><td><code>GetNamedInstancePart</code></td></tr>
+<tr><td><code>GetNamedPart</code></td></tr>
+<tr><td><code>IntegerFormat</code></td></tr>
+<tr><td><code>IsEq</code></td></tr>
+<tr><td><code>IsEqual</code></td></tr>
+<tr><td><code>IsEqv</code></td></tr>
+<tr><td><code>LProcess</code></td></tr>
+<tr><td><code>LispFormat</code></td></tr>
+<tr><td><code>LispRealFormat</code></td></tr>
+<tr><td><code>MakeDynamic</code></td></tr>
+<tr><td><code>MakeList</code></td></tr>
+<tr><td><code>MakeProcedure</code></td></tr>
+<tr><td><code>MakePromise</code></td></tr>
+<tr><td><code>MakeSplice</code></td></tr>
+<tr><td><code>Map</code></td></tr>
+<tr><td><code>MultiplyOp</code></td></tr>
+<tr><td><code>NamedPart</code></td></tr>
+<tr><td><code>Not</code></td></tr>
+<tr><td><code>NumberCompare</code></td></tr>
+<tr><td><code>NumberPredicate</code></td></tr>
+<tr><td><code>ObjectFormat</code></td></tr>
+<tr><td><code>ParseFormat</code></td></tr>
+<tr><td><code>RangeUtils</code></td></tr>
+<tr><td><code>RunProcess</code></td></tr>
+<tr><td><code>SetNamedPart</code></td></tr>
+<tr><td><code>Setter</code></td></tr>
+<tr><td><code>UnicodeUtils</code></td></tr>
+<tr><td><code>Unify</code></td></tr>
+<tr><td><code>ValuesMap</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-reflect">gnu.kawa.reflect <span class="small">(28 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>ArrayGet</code></td></tr>
+<tr><td><code>ArrayLength</code></td></tr>
+<tr><td><code>ArrayMake</code></td></tr>
+<tr><td><code>ArrayNew</code></td></tr>
+<tr><td><code>ArraySet</code></td></tr>
+<tr><td><code>ClassMemberLocation</code></td></tr>
+<tr><td><code>ClassMethods</code></td></tr>
+<tr><td><code>CompileArrays</code></td></tr>
+<tr><td><code>CompileBuildObject</code></td></tr>
+<tr><td><code>CompileInvoke</code></td></tr>
+<tr><td><code>CompileReflect</code></td></tr>
+<tr><td><code>FieldLocation</code></td></tr>
+<tr><td><code>InstanceOf</code></td></tr>
+<tr><td><code>Invoke</code></td></tr>
+<tr><td><code>LazyType</code></td></tr>
+<tr><td><code>MakeAnnotation</code></td></tr>
+<tr><td><code>MappedArrayType</code></td></tr>
+<tr><td><code>MultValuesType</code></td></tr>
+<tr><td><code>OccurrenceType</code></td></tr>
+<tr><td><code>ProceduralProxy</code></td></tr>
+<tr><td><code>SingletonType</code></td></tr>
+<tr><td><code>SlotGet</code></td></tr>
+<tr><td><code>SlotSet</code></td></tr>
+<tr><td><code>StaticFieldLocation</code></td></tr>
+<tr><td><code>StaticGet</code></td></tr>
+<tr><td><code>StaticSet</code></td></tr>
+<tr><td><code>Throw</code></td></tr>
+<tr><td><code>TypeSwitch</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-format">gnu.kawa.format <span class="small">(13 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>AbstractFormat</code></td></tr>
+<tr><td><code>CaseConvertFormat</code></td></tr>
+<tr><td><code>CompoundFormat</code></td></tr>
+<tr><td><code>DelimitSubstitutionFormat</code></td></tr>
+<tr><td><code>EnglishIntegerFormat</code></td></tr>
+<tr><td><code>FlushFormat</code></td></tr>
+<tr><td><code>GenericFormat</code></td></tr>
+<tr><td><code>IntegerFormat</code></td></tr>
+<tr><td><code>LiteralFormat</code></td></tr>
+<tr><td><code>PadFormat</code></td></tr>
+<tr><td><code>Printable</code></td></tr>
+<tr><td><code>ReportFormat</code></td></tr>
+<tr><td><code>RomanIntegerFormat</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-util">gnu.kawa.util <span class="small">(18 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>AbstractHashTable</code></td></tr>
+<tr><td><code>AbstractWeakHashTable</code></td></tr>
+<tr><td><code>BoundedHashable</code></td></tr>
+<tr><td><code>ExitCalled</code></td></tr>
+<tr><td><code>FixupHtmlToc</code></td></tr>
+<tr><td><code>GeneralHashTable</code></td></tr>
+<tr><td><code>HashNode</code></td></tr>
+<tr><td><code>HashUtils</code></td></tr>
+<tr><td><code>HeapSort</code></td></tr>
+<tr><td><code>IdentityHashTable</code></td></tr>
+<tr><td><code>IntHashTable</code></td></tr>
+<tr><td><code>PreProcess</code></td></tr>
+<tr><td><code>PrimArrayUtils</code></td></tr>
+<tr><td><code>RangeTable</code></td></tr>
+<tr><td><code>RunTestScript</code></td></tr>
+<tr><td><code>Signals</code></td></tr>
+<tr><td><code>WeakHashNode</code></td></tr>
+<tr><td><code>WeakIdentityHashMap</code></td></tr>
+</tbody></table>
+<h3 id="pkg-gnu-kawa-ant">gnu.kawa.ant <span class="small">(5 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>Kawa</code></td></tr>
+<tr><td><code>Kawac</code></td></tr>
+<tr><td><code>LineCommenterSet</code></td></tr>
+<tr><td><code>LineStripperSet</code></td></tr>
+<tr><td><code>XCopy</code></td></tr>
+</tbody></table>
+<h3 id="pkg-kawa-lang">kawa.lang <span class="small">(33 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>AnyPat</code></td></tr>
+<tr><td><code>AutoloadProcedure</code></td></tr>
+<tr><td><code>AutoloadSyntax</code></td></tr>
+<tr><td><code>BindDecls</code></td></tr>
+<tr><td><code>CalledContinuation</code></td></tr>
+<tr><td><code>CompileFile</code></td></tr>
+<tr><td><code>Continuation</code></td></tr>
+<tr><td><code>EqualPat</code></td></tr>
+<tr><td><code>Eval</code></td></tr>
+<tr><td><code>GenericError</code></td></tr>
+<tr><td><code>GetFieldProc</code></td></tr>
+<tr><td><code>Lambda</code></td></tr>
+<tr><td><code>ListPat</code></td></tr>
+<tr><td><code>ListRepeatPat</code></td></tr>
+<tr><td><code>Macro</code></td></tr>
+<tr><td><code>NamedException</code></td></tr>
+<tr><td><code>PairPat</code></td></tr>
+<tr><td><code>Pattern</code></td></tr>
+<tr><td><code>PatternScope</code></td></tr>
+<tr><td><code>Quote</code></td></tr>
+<tr><td><code>Record</code></td></tr>
+<tr><td><code>RecordConstructor</code></td></tr>
+<tr><td><code>SetFieldProc</code></td></tr>
+<tr><td><code>Syntax</code></td></tr>
+<tr><td><code>SyntaxForm</code></td></tr>
+<tr><td><code>SyntaxForms</code></td></tr>
+<tr><td><code>SyntaxPattern</code></td></tr>
+<tr><td><code>SyntaxRule</code></td></tr>
+<tr><td><code>SyntaxRules</code></td></tr>
+<tr><td><code>SyntaxTemplate</code></td></tr>
+<tr><td><code>TemplateScope</code></td></tr>
+<tr><td><code>Translator</code></td></tr>
+<tr><td><code>VarListPat</code></td></tr>
+</tbody></table>
+<h3 id="pkg-kawa-standard">kawa.standard <span class="small">(46 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>IfFeature</code></td></tr>
+<tr><td><code>ImportFromLibrary</code></td></tr>
+<tr><td><code>Include</code></td></tr>
+<tr><td><code>MatchDef</code></td></tr>
+<tr><td><code>Scan</code></td></tr>
+<tr><td><code>Scheme</code></td></tr>
+<tr><td><code>SchemeCompilation</code></td></tr>
+<tr><td><code>SchemeScriptEngineFactory</code></td></tr>
+<tr><td><code>TracedProcedure</code></td></tr>
+<tr><td><code>append</code></td></tr>
+<tr><td><code>begin</code></td></tr>
+<tr><td><code>char_ready_p</code></td></tr>
+<tr><td><code>constant_fold</code></td></tr>
+<tr><td><code>define</code></td></tr>
+<tr><td><code>define_alias</code></td></tr>
+<tr><td><code>define_autoload</code></td></tr>
+<tr><td><code>define_class</code></td></tr>
+<tr><td><code>define_library</code></td></tr>
+<tr><td><code>define_syntax</code></td></tr>
+<tr><td><code>define_unit</code></td></tr>
+<tr><td><code>export</code></td></tr>
+<tr><td><code>fluid_let</code></td></tr>
+<tr><td><code>let</code></td></tr>
+<tr><td><code>let_syntax</code></td></tr>
+<tr><td><code>load</code></td></tr>
+<tr><td><code>location</code></td></tr>
+<tr><td><code>make</code></td></tr>
+<tr><td><code>module_compile_options</code></td></tr>
+<tr><td><code>module_extends</code></td></tr>
+<tr><td><code>module_implements</code></td></tr>
+<tr><td><code>module_name</code></td></tr>
+<tr><td><code>module_static</code></td></tr>
+<tr><td><code>object</code></td></tr>
+<tr><td><code>prim_method</code></td></tr>
+<tr><td><code>read_line</code></td></tr>
+<tr><td><code>require</code></td></tr>
+<tr><td><code>set_b</code></td></tr>
+<tr><td><code>sleep</code></td></tr>
+<tr><td><code>syntax</code></td></tr>
+<tr><td><code>syntax_case</code></td></tr>
+<tr><td><code>syntax_error</code></td></tr>
+<tr><td><code>syntax_rules</code></td></tr>
+<tr><td><code>thisRef</code></td></tr>
+<tr><td><code>try_catch</code></td></tr>
+<tr><td><code>vector_append</code></td></tr>
+<tr><td><code>with_compile_options</code></td></tr>
+</tbody></table>
+<h3 id="pkg-kawa">kawa <span class="small">(8 files)</span></h3>
+<table class="grid small">
+<thead><tr><th>Type (file stem)</th></tr></thead>
+<tbody>
+<tr><td><code>Shell</code></td></tr>
+<tr><td><code>SourceMethodType</code></td></tr>
+<tr><td><code>SourceType</code></td></tr>
+<tr><td><code>Telnet</code></td></tr>
+<tr><td><code>TelnetInputStream</code></td></tr>
+<tr><td><code>TelnetOutputStream</code></td></tr>
+<tr><td><code>TelnetRepl</code></td></tr>
+<tr><td><code>repl</code></td></tr>
+</tbody></table>
+
+<h2 id="appendix-b">Appendix B: library surface</h2>
+
+<p>Every <code>.scm</code> module compiled by the tree, with the names it
+makes visible.  The extraction is mechanical: an explicit
+<code>(export ...)</code> list where present, otherwise the top-level
+definitions.  It includes private <code>%</code> helpers and macro
+pattern names, so it is a reading aid, not an API guarantee.  The source
+file is authoritative; a name here that is not exported is a defect in
+this appendix, not in the library.</p>
+
+<h3 id="mod-gnu.kawa.slib.Streams">gnu.kawa.slib.Streams</h3>
+<p class="small"><code>gnu/kawa/slib/Streams.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-gnu.kawa.slib.StreamsDerived">gnu.kawa.slib.StreamsDerived</h3>
+<p class="small"><code>gnu/kawa/slib/StreamsDerived.scm</code> &#8212; 10 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>define-stream</code>, <code>exists</code>, <code>stream</code>, <code>stream-constant</code>, <code>stream-let</code>, <code>stream-match</code>, <code>stream-match-pattern</code>, <code>stream-match-test</code>, <code>stream-of</code>, <code>stream-of-aux</code></p>
+<h3 id="mod-gnu.kawa.slib.StreamsPrimitive">gnu.kawa.slib.StreamsPrimitive</h3>
+<p class="small"><code>gnu/kawa/slib/StreamsPrimitive.scm</code> &#8212; 3 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>stream-cons</code>, <code>stream-lambda</code>, <code>stream-null</code></p>
+<h3 id="mod-gnu.kawa.slib.StreamsType">gnu.kawa.slib.StreamsType</h3>
+<p class="small"><code>gnu/kawa/slib/StreamsType.scm</code> &#8212; 4 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>stream-delay</code>, <code>stream-lazy</code>, <code>stream-null-1</code>, <code>stream-type</code></p>
+<h3 id="mod-gnu.kawa.slib.conditions">gnu.kawa.slib.conditions</h3>
+<p class="small"><code>gnu/kawa/slib/conditions.scm</code> &#8212; 4 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>&amp;condition</code>, <code>condition</code>, <code>condition-type-field-alist</code>, <code>define-condition-type</code></p>
+<h3 id="mod-gnu.kawa.slib.genwrite">gnu.kawa.slib.genwrite</h3>
+<p class="small"><code>gnu/kawa/slib/genwrite.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-gnu.kawa.slib.pp">gnu.kawa.slib.pp</h3>
+<p class="small"><code>gnu/kawa/slib/pp.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-gnu.kawa.slib.ppfile">gnu.kawa.slib.ppfile</h3>
+<p class="small"><code>gnu/kawa/slib/ppfile.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-gnu.kawa.slib.pregexp">gnu.kawa.slib.pregexp</h3>
+<p class="small"><code>gnu/kawa/slib/pregexp.scm</code> &#8212; 6 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>pregexp</code>, <code>pregexp-match</code>, <code>pregexp-match-positions</code>, <code>pregexp-replace</code>, <code>pregexp-replace*</code>, <code>pregexp-split</code></p>
+<h3 id="mod-gnu.kawa.slib.printf">gnu.kawa.slib.printf</h3>
+<p class="small"><code>gnu/kawa/slib/printf.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>stdio:hex-upper-case?</code></p>
+<h3 id="mod-gnu.kawa.slib.ralists">gnu.kawa.slib.ralists</h3>
+<p class="small"><code>gnu/kawa/slib/ralists.scm</code> &#8212; 7 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>Node</code>, <code>RAPair</code>, <code>kons-size</code>, <code>kons?</code>, <code>make-kons</code>, <code>make-node</code>, <code>node?</code></p>
+<h3 id="mod-gnu.kawa.slib.readtable">gnu.kawa.slib.readtable</h3>
+<p class="small"><code>gnu/kawa/slib/readtable.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-gnu.kawa.slib.srfi1">gnu.kawa.slib.srfi1</h3>
+<p class="small"><code>gnu/kawa/slib/srfi1.scm</code> &#8212; 102 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>;tree-copy</code>, <code>alist-cons</code>, <code>alist-copy</code>, <code>alist-delete</code>, <code>alist-delete!</code>, <code>any</code>, <code>append!</code>, <code>append-map</code>, <code>append-map!</code>, <code>append-reverse</code>, <code>append-reverse!</code>, <code>break</code>, <code>break!</code>, <code>car+cdr</code>, <code>circular-list</code>, <code>circular-list?</code>, <code>concatenate</code>, <code>concatenate!</code>, <code>cons*</code>, <code>count</code>, <code>delete</code>, <code>delete!</code>, <code>delete-duplicates</code>, <code>delete-duplicates!</code>, <code>dotted-list?</code>, <code>drop</code>, <code>drop-right</code>, <code>drop-right!</code>, <code>drop-while</code>, <code>eighth</code>, <code>every</code>, <code>fifth</code>, <code>filter</code>, <code>filter!</code>, <code>filter-map</code>, <code>find</code>, <code>find-tail</code>, <code>first</code>, <code>fold</code>, <code>fold-right</code>, <code>fourth</code>, <code>iota</code>, <code>last</code>, <code>last-pair</code>, <code>length+</code>, <code>list-copy</code>, <code>list-index</code>, <code>list-tabulate</code>, <code>list=</code>, <code>lset-adjoin</code>, <code>lset-diff+intersection</code>, <code>lset-diff+intersection!</code>, <code>lset-difference</code>, <code>lset-difference!</code>, <code>lset-intersection</code>, <code>lset-intersection!</code>, <code>lset-union</code>, <code>lset-union!</code>, <code>lset-xor</code>, <code>lset-xor!</code>, <code>lset&lt;=</code>, <code>lset=</code>, <code>make-list</code>, <code>map!</code>, <code>map-in-order</code>, <code>ninth</code>, <code>not-pair?</code>, <code>null-list?</code>, <code>pair-fold</code>, <code>pair-fold-right</code>, <code>pair-for-each</code>, <code>partition</code>, <code>partition!</code>, <code>proper-list?</code>, <code>reduce</code>, <code>reduce-right</code>, <code>remove</code>, <code>remove!</code>, <code>reverse!</code>, <code>second</code>, <code>seventh</code>, <code>sixth</code>, <code>span</code>, <code>span!</code>, <code>split-at</code>, <code>split-at!</code>, <code>take</code>, <code>take!</code>, <code>take-right</code>, <code>take-while</code>, <code>take-while!</code>, <code>tenth</code>, <code>third</code>, <code>unfold</code>, <code>unfold-right</code>, <code>unzip1</code>, <code>unzip2</code>, <code>unzip3</code>, <code>unzip4</code>, <code>unzip5</code>, <code>xcons</code>, <code>zip</code></p>
+<h3 id="mod-gnu.kawa.slib.srfi13">gnu.kawa.slib.srfi13</h3>
+<p class="small"><code>gnu/kawa/slib/srfi13.scm</code> &#8212; 80 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>kmp-step</code>, <code>make-kmp-restart-vector</code>, <code>reverse-list-&gt;string</code>, <code>string-&gt;list</code>, <code>string-any</code>, <code>string-append/shared</code>, <code>string-ci&lt;</code>, <code>string-ci&lt;=</code>, <code>string-ci&lt;&gt;</code>, <code>string-ci=</code>, <code>string-ci&gt;</code>, <code>string-ci&gt;=</code>, <code>string-compare</code>, <code>string-compare-ci</code>, <code>string-concatenate</code>, <code>string-concatenate-reverse</code>, <code>string-concatenate-reverse/shared</code>, <code>string-concatenate/shared</code>, <code>string-contains</code>, <code>string-contains-ci</code>, <code>string-copy</code>, <code>string-copy!</code>, <code>string-count</code>, <code>string-delete</code>, <code>string-downcase</code>, <code>string-downcase!</code>, <code>string-drop</code>, <code>string-drop-right</code>, <code>string-every</code>, <code>string-fill!</code>, <code>string-filter</code>, <code>string-fold</code>, <code>string-fold-right</code>, <code>string-for-each</code>, <code>string-hash</code>, <code>string-hash-ci</code>, <code>string-index</code>, <code>string-index-right</code>, <code>string-join</code>, <code>string-kmp-partial-search</code>, <code>string-map</code>, <code>string-map!</code>, <code>string-null?</code>, <code>string-pad</code>, <code>string-pad-right</code>, <code>string-prefix-ci?</code>, <code>string-prefix-length</code>, <code>string-prefix-length-ci</code>, <code>string-prefix?</code>, <code>string-replace</code>, <code>string-reverse</code>, <code>string-reverse!</code>, <code>string-skip</code>, <code>string-skip-right</code>, <code>string-suffix-ci?</code>, <code>string-suffix-length</code>, <code>string-suffix-length-ci</code>, <code>string-suffix?</code>, <code>string-tabulate</code>, <code>string-take</code>, <code>string-take-right</code>, <code>string-titlecase</code>, <code>string-titlecase!</code>, <code>string-tokenize</code>, <code>string-trim</code>, <code>string-trim-both</code>, <code>string-trim-right</code>, <code>string-unfold</code>, <code>string-unfold-right</code>, <code>string-upcase</code>, <code>string-upcase!</code>, <code>string-xcopy!</code>, <code>string&lt;</code>, <code>string&lt;=</code>, <code>string&lt;&gt;</code>, <code>string=</code>, <code>string&gt;</code>, <code>string&gt;=</code>, <code>substring/shared</code>, <code>xsubstring</code></p>
+<h3 id="mod-gnu.kawa.slib.srfi14">gnu.kawa.slib.srfi14</h3>
+<p class="small"><code>gnu/kawa/slib/srfi14.scm</code> &#8212; 23 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>*highest-code-point*</code>, <code>Arrays</code>, <code>Character</code>, <code>array-copy</code>, <code>char-set-diff+intersection!</code>, <code>reflectArray</code>, <code>|char-set:ascii|</code>, <code>|char-set:blank|</code>, <code>|char-set:digit|</code>, <code>|char-set:empty|</code>, <code>|char-set:full|</code>, <code>|char-set:graphic|</code>, <code>|char-set:hex-digit|</code>, <code>|char-set:iso-control|</code>, <code>|char-set:letter+digit|</code>, <code>|char-set:letter|</code>, <code>|char-set:lower-case|</code>, <code>|char-set:printing|</code>, <code>|char-set:punctuation|</code>, <code>|char-set:symbol|</code>, <code>|char-set:title-case|</code>, <code>|char-set:upper-case|</code>, <code>|char-set:whitespace|</code></p>
+<h3 id="mod-gnu.kawa.slib.srfi2">gnu.kawa.slib.srfi2</h3>
+<p class="small"><code>gnu/kawa/slib/srfi2.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-gnu.kawa.slib.srfi34">gnu.kawa.slib.srfi34</h3>
+<p class="small"><code>gnu/kawa/slib/srfi34.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>guard</code>, <code>guard-aux</code></p>
+<h3 id="mod-gnu.kawa.slib.srfi37">gnu.kawa.slib.srfi37</h3>
+<p class="small"><code>gnu/kawa/slib/srfi37.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>option-type</code></p>
+<h3 id="mod-gnu.kawa.slib.srfi60">gnu.kawa.slib.srfi60</h3>
+<p class="small"><code>gnu/kawa/slib/srfi60.scm</code> &#8212; 22 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>any-bits-set?</code>, <code>arithmetic-shift</code>, <code>ash</code>, <code>bit-count</code>, <code>bit-field</code>, <code>bit-set?</code>, <code>bitwise-and</code>, <code>bitwise-if</code>, <code>bitwise-ior</code>, <code>bitwise-merge</code>, <code>bitwise-not</code>, <code>bitwise-xor</code>, <code>first-set-bit</code>, <code>integer-length</code>, <code>log2-binary-factors</code>, <code>logand</code>, <code>logcount</code>, <code>logior</code>, <code>lognot</code>, <code>logtest</code>, <code>logxor</code>, <code>reverse-bit-field</code></p>
+<h3 id="mod-gnu.kawa.slib.srfi69">gnu.kawa.slib.srfi69</h3>
+<p class="small"><code>gnu/kawa/slib/srfi69.scm</code> &#8212; 24 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>alist-&gt;hash-table</code>, <code>hash</code>, <code>hash-by-identity</code>, <code>hash-table-&gt;alist</code>, <code>hash-table-copy</code>, <code>hash-table-delete!</code>, <code>hash-table-equivalence-function</code>, <code>hash-table-exists?</code>, <code>hash-table-fold</code>, <code>hash-table-hash-function</code>, <code>hash-table-keys</code>, <code>hash-table-merge!</code>, <code>hash-table-ref</code>, <code>hash-table-ref/default</code>, <code>hash-table-set!</code>, <code>hash-table-size</code>, <code>hash-table-update!</code>, <code>hash-table-update!/default</code>, <code>hash-table-values</code>, <code>hash-table-walk</code>, <code>hash-table?</code>, <code>make-hash-table</code>, <code>string-ci-hash</code>, <code>string-hash</code></p>
+<h3 id="mod-gnu.kawa.slib.syntaxutils">gnu.kawa.slib.syntaxutils</h3>
+<p class="small"><code>gnu/kawa/slib/syntaxutils.scm</code> &#8212; 4 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>!</code>, <code>packing</code>, <code>typecase%</code>, <code>|@|</code></p>
+<h3 id="mod-gnu.kawa.slib.testing">gnu.kawa.slib.testing</h3>
+<p class="small"><code>gnu/kawa/slib/testing.scm</code> &#8212; 13 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>%test-comp1body</code>, <code>%test-comp2body</code>, <code>test-begin</code>, <code>test-expect-fail</code>, <code>test-group</code>, <code>test-group-with-cleanup</code>, <code>test-log-to-file</code>, <code>test-match-all</code>, <code>test-match-any</code>, <code>test-match-nth</code>, <code>test-result-ref</code>, <code>test-skip</code>, <code>test-with-runner</code></p>
+<h3 id="mod-kawa.lib.DefineRecordType">kawa.lib.DefineRecordType</h3>
+<p class="small"><code>kawa/lib/DefineRecordType.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>%define-record-field</code></p>
+<h3 id="mod-kawa.lib.ExceptionClasses">kawa.lib.ExceptionClasses</h3>
+<p class="small"><code>kawa/lib/ExceptionClasses.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>current-handler</code></p>
+<h3 id="mod-kawa.lib.arrays">kawa.lib.arrays</h3>
+<p class="small"><code>kawa/lib/arrays.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>&lt;array&gt;</code></p>
+<h3 id="mod-kawa.lib.bytevectors">kawa.lib.bytevectors</h3>
+<p class="small"><code>kawa/lib/bytevectors.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.case_syntax">kawa.lib.case_syntax</h3>
+<p class="small"><code>kawa/lib/case_syntax.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>&lt;CaseClause&gt;</code>, <code>case</code></p>
+<h3 id="mod-kawa.lib.characters">kawa.lib.characters</h3>
+<p class="small"><code>kawa/lib/characters.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.compile_map">kawa.lib.compile_map</h3>
+<p class="small"><code>kawa/lib/compile_map.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>Convert</code>, <code>FVector</code></p>
+<h3 id="mod-kawa.lib.compile_misc">kawa.lib.compile_misc</h3>
+<p class="small"><code>kawa/lib/compile_misc.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>MultValuesType</code>, <code>OccurrenceType</code></p>
+<h3 id="mod-kawa.lib.enums">kawa.lib.enums</h3>
+<p class="small"><code>kawa/lib/enums.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.exceptions">kawa.lib.exceptions</h3>
+<p class="small"><code>kawa/lib/exceptions.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>guard</code>, <code>guard-aux</code></p>
+<h3 id="mod-kawa.lib.files">kawa.lib.files</h3>
+<p class="small"><code>kawa/lib/files.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>path-data-appender-curried</code>, <code>path-data-setter-curried</code></p>
+<h3 id="mod-kawa.lib.kawa.arglist">kawa.lib.kawa.arglist</h3>
+<p class="small"><code>kawa/lib/kawa/arglist.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.kawa.base">kawa.lib.kawa.base</h3>
+<p class="small"><code>kawa/lib/kawa/base.scm</code> &#8212; 9 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>list-&gt;string</code>, <code>string-append</code>, <code>string-downcase</code>, <code>string-foldcase</code>, <code>string-map</code>, <code>string-titlecase</code>, <code>string-upcase</code>, <code>substring</code>, <code>vector-&gt;string</code></p>
+<h3 id="mod-kawa.lib.kawa.expressions">kawa.lib.kawa.expressions</h3>
+<p class="small"><code>kawa/lib/kawa/expressions.scm</code> &#8212; 18 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>-&gt;exp</code>, <code>ApplyExp</code>, <code>Compilation</code>, <code>Declaration</code>, <code>Expression</code>, <code>QuoteExp</code>, <code>ReferenceExp</code>, <code>Type</code>, <code>apply-exp</code>, <code>apply-to-args-exp</code>, <code>begin-exp</code>, <code>define-validate</code>, <code>get-compilation</code>, <code>get-visitor</code>, <code>if-exp</code>, <code>set-exp</code>, <code>syntax-as-exp</code>, <code>visit-exp</code></p>
+<h3 id="mod-kawa.lib.kawa.hashtable">kawa.lib.kawa.hashtable</h3>
+<p class="small"><code>kawa/lib/kawa/hashtable.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>hashtable</code>, <code>hashtable-check-mutable</code></p>
+<h3 id="mod-kawa.lib.kawa.istrings">kawa.lib.kawa.istrings</h3>
+<p class="small"><code>kawa/lib/kawa/istrings.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.kawa.mstrings">kawa.lib.kawa.mstrings</h3>
+<p class="small"><code>kawa/lib/kawa/mstrings.scm</code> &#8212; 3 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>list-&gt;string</code>, <code>mstring</code>, <code>string</code></p>
+<h3 id="mod-kawa.lib.kawa.null-5">kawa.lib.kawa.null-5</h3>
+<p class="small"><code>kawa/lib/kawa/null-5.scm</code> &#8212; 20 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>and</code>, <code>begin</code>, <code>case</code>, <code>cond</code>, <code>define</code>, <code>define-syntax</code>, <code>delay</code>, <code>do</code>, <code>if</code>, <code>lambda</code>, <code>let</code>, <code>let*</code>, <code>let-syntax</code>, <code>letrec</code>, <code>letrec-syntax</code>, <code>or</code>, <code>quasiquote</code>, <code>quote</code>, <code>set!</code>, <code>syntax-rules</code></p>
+<h3 id="mod-kawa.lib.kawa.pprint">kawa.lib.kawa.pprint</h3>
+<p class="small"><code>kawa/lib/kawa/pprint.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.kawa.process-keywords">kawa.lib.kawa.process-keywords</h3>
+<p class="small"><code>kawa/lib/kawa/process-keywords.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>process-keywords</code></p>
+<h3 id="mod-kawa.lib.kawa.quaternions">kawa.lib.kawa.quaternions</h3>
+<p class="small"><code>kawa/lib/kawa/quaternions.scm</code> &#8212; 36 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>*</code>, <code>+</code>, <code>-</code>, <code>/</code>, <code>acos</code>, <code>angle</code>, <code>asin</code>, <code>atan</code>, <code>colatitude</code>, <code>complex-part</code>, <code>conjugate</code>, <code>cos</code>, <code>cross-product</code>, <code>dot-product</code>, <code>exp</code>, <code>expt</code>, <code>imag-part</code>, <code>jmag-part</code>, <code>kmag-part</code>, <code>log</code>, <code>longitude</code>, <code>magnitude</code>, <code>make-polar</code>, <code>make-rectangular</code>, <code>make-vector-quaternion</code>, <code>quaternion</code>, <code>quaternion?</code>, <code>real-part</code>, <code>sin</code>, <code>sqrt</code>, <code>tan</code>, <code>unit-quaternion</code>, <code>unit-vector</code>, <code>vector-part</code>, <code>vector-quaternion-&gt;list</code>, <code>vector-quaternion?</code></p>
+<h3 id="mod-kawa.lib.kawa.reflect">kawa.lib.kawa.reflect</h3>
+<p class="small"><code>kawa/lib/kawa/reflect.scm</code> &#8212; 20 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>as</code>, <code>field</code>, <code>instance?</code>, <code>invoke</code>, <code>invoke-special</code>, <code>invoke-static</code>, <code>make</code>, <code>primitive-array-get</code>, <code>primitive-array-length</code>, <code>primitive-array-new</code>, <code>primitive-array-set</code>, <code>primitive-constructor</code>, <code>primitive-get-field</code>, <code>primitive-get-static</code>, <code>primitive-set-field</code>, <code>primitive-set-static</code>, <code>primitive-throw</code>, <code>set-field!</code>, <code>set-static-field!</code>, <code>static-field</code></p>
+<h3 id="mod-kawa.lib.kawa.regex">kawa.lib.kawa.regex</h3>
+<p class="small"><code>kawa/lib/kawa/regex.scm</code> &#8212; 7 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>regex-match</code>, <code>regex-match-positions</code>, <code>regex-match?</code>, <code>regex-quote</code>, <code>regex-replace</code>, <code>regex-replace*</code>, <code>regex-split</code></p>
+<h3 id="mod-kawa.lib.kawa.rotations">kawa.lib.kawa.rotations</h3>
+<p class="small"><code>kawa/lib/kawa/rotations.scm</code> &#8212; 99 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>-&gt;</code>, <code>;;</code>, <code>&lt;-</code>, <code>&lt;-&gt;</code>, <code>angle</code>, <code>applying</code>, <code>axis/angle</code>, <code>euler-xyx</code>, <code>euler-xzx</code>, <code>euler-yxy</code>, <code>euler-yzy</code>, <code>euler-zxz</code>, <code>euler-zyz</code>, <code>extrinsic</code>, <code>extrinsic-xyx</code>, <code>extrinsic-xyz</code>, <code>extrinsic-xzx</code>, <code>extrinsic-xzy</code>, <code>extrinsic-yxy</code>, <code>extrinsic-yxz</code>, <code>extrinsic-yzx</code>, <code>extrinsic-yzy</code>, <code>extrinsic-zxy</code>, <code>extrinsic-zxz</code>, <code>extrinsic-zyx</code>, <code>extrinsic-zyz</code>, <code>intrinsic</code>, <code>intrinsic-xyx</code>, <code>intrinsic-xyz</code>, <code>intrinsic-xzx</code>, <code>intrinsic-xzy</code>, <code>intrinsic-yxy</code>, <code>intrinsic-yxz</code>, <code>intrinsic-yzx</code>, <code>intrinsic-yzy</code>, <code>intrinsic-zxy</code>, <code>intrinsic-zxz</code>, <code>intrinsic-zyx</code>, <code>intrinsic-zyz</code>, <code>make-axis/angle</code>, <code>make-euler-xyx</code>, <code>make-euler-xzx</code>, <code>make-euler-yxy</code>, <code>make-euler-yzy</code>, <code>make-euler-zxz</code>, <code>make-euler-zyz</code>, <code>make-extrinsic-xyx</code>, <code>make-extrinsic-xyz</code>, <code>make-extrinsic-xzx</code>, <code>make-extrinsic-xzy</code>, <code>make-extrinsic-yxy</code>, <code>make-extrinsic-yxz</code>, <code>make-extrinsic-yzx</code>, <code>make-extrinsic-yzy</code>, <code>make-extrinsic-zxy</code>, <code>make-extrinsic-zxz</code>, <code>make-extrinsic-zyx</code>, <code>make-extrinsic-zyz</code>, <code>make-intrinsic-xyx</code>, <code>make-intrinsic-xyz</code>, <code>make-intrinsic-xzx</code>, <code>make-intrinsic-xzy</code>, <code>make-intrinsic-yxy</code>, <code>make-intrinsic-yxz</code>, <code>make-intrinsic-yzx</code>, <code>make-intrinsic-yzy</code>, <code>make-intrinsic-zxy</code>, <code>make-intrinsic-zxz</code>, <code>make-intrinsic-zyx</code>, <code>make-intrinsic-zyz</code>, <code>make-rotation-procedure</code>, <code>make-rpy</code>, <code>make-tait-bryan-xyz</code>, <code>make-tait-bryan-xzy</code>, <code>make-tait-bryan-yxz</code>, <code>make-tait-bryan-yzx</code>, <code>make-tait-bryan-zxy</code>, <code>make-tait-bryan-zyx</code>, <code>matrix</code>, <code>quaternion</code>, <code>quaternion-&gt;rotation-matrix</code>, <code>rotate-vector</code>, <code>rotation</code>, <code>rotation-angle</code>, <code>rotation-axis</code>, <code>rotation-axis/angle</code>, <code>rotation-matrix-&gt;quaternion</code>, <code>rotations</code>, <code>rotx</code>, <code>roty</code>, <code>rotz</code>, <code>rpy</code>, <code>sets</code>, <code>tait-bryan-xyz</code>, <code>tait-bryan-xzy</code>, <code>tait-bryan-yxz</code>, <code>tait-bryan-yzx</code>, <code>tait-bryan-zxy</code>, <code>tait-bryan-zyx</code></p>
+<h3 id="mod-kawa.lib.kawa.string-cursors">kawa.lib.kawa.string-cursors</h3>
+<p class="small"><code>kawa/lib/kawa/string-cursors.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.keywords">kawa.lib.keywords</h3>
+<p class="small"><code>kawa/lib/keywords.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.lists">kawa.lib.lists</h3>
+<p class="small"><code>kawa/lib/lists.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>define-cxr</code></p>
+<h3 id="mod-kawa.lib.misc">kawa.lib.misc</h3>
+<p class="small"><code>kawa/lib/misc.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.misc_syntax">kawa.lib.misc_syntax</h3>
+<p class="small"><code>kawa/lib/misc_syntax.scm</code> &#8212; 5 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>module-class</code>, <code>module-uri</code>, <code>resource-url</code>, <code>source-file</code>, <code>test-begin</code></p>
+<h3 id="mod-kawa.lib.numbers">kawa.lib.numbers</h3>
+<p class="small"><code>kawa/lib/numbers.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.parameterize">kawa.lib.parameterize</h3>
+<p class="small"><code>kawa/lib/parameterize.scm</code> &#8212; 2 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>parameterize</code>, <code>parameterize%</code></p>
+<h3 id="mod-kawa.lib.parameters">kawa.lib.parameters</h3>
+<p class="small"><code>kawa/lib/parameters.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.ports">kawa.lib.ports</h3>
+<p class="small"><code>kawa/lib/ports.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>current-path</code></p>
+<h3 id="mod-kawa.lib.prim_imports">kawa.lib.prim_imports</h3>
+<p class="small"><code>kawa/lib/prim_imports.scm</code> &#8212; 136 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>!</code>, <code>$&lt;&lt;$</code>, <code>$&gt;&gt;$</code>, <code>$bracket-apply$</code>, <code>*</code>, <code>*print-circle*</code>, <code>*print-miser-width*</code>, <code>*print-right-margin*</code>, <code>+</code>, <code>-</code>, <code>/</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>URI</code>, <code>append</code>, <code>apply</code>, <code>arglist</code>, <code>argvector</code>, <code>array</code>, <code>array-ref</code>, <code>array-set!</code>, <code>as</code>, <code>begin</code>, <code>bitvector</code>, <code>bytevector</code>, <code>c16vector</code>, <code>call-with-current-continuation</code>, <code>call-with-values</code>, <code>call/cc</code>, <code>cond-expand</code>, <code>constant-fold</code>, <code>constant-vector</code>, <code>define</code>, <code>define-alias</code>, <code>define-class</code>, <code>define-constant</code>, <code>define-early-constant</code>, <code>define-library</code>, <code>define-namespace</code>, <code>define-private</code>, <code>define-private-alias</code>, <code>define-private-namespace</code>, <code>define-rewrite-syntax</code>, <code>define-simple-class</code>, <code>define-syntax</code>, <code>define-variable</code>, <code>div</code>, <code>div0</code>, <code>dynamic</code>, <code>eq?</code>, <code>equal?</code>, <code>eqv?</code>, <code>even?</code>, <code>expt</code>, <code>f32vector</code>, <code>f64vector</code>, <code>field</code>, <code>filepath</code>, <code>floor-quotient</code>, <code>floor-remainder</code>, <code>fluid-let</code>, <code>for-each</code>, <code>format</code>, <code>if</code>, <code>include</code>, <code>include-ci</code>, <code>include-relative</code>, <code>instance?</code>, <code>invoke</code>, <code>invoke-special</code>, <code>invoke-static</code>, <code>lambda</code>, <code>let-syntax</code>, <code>letrec</code>, <code>letrec-syntax</code>, <code>list</code>, <code>location</code>, <code>make</code>, <code>make-procedure</code>, <code>map</code>, <code>mod</code>, <code>mod0</code>, <code>module-compile-options</code>, <code>module-extends</code>, <code>module-implements</code>, <code>module-name</code>, <code>module-static</code>, <code>modulo</code>, <code>not</code>, <code>odd?</code>, <code>path</code>, <code>primitive-interface-method</code>, <code>primitive-op1</code>, <code>primitive-static-method</code>, <code>primitive-throw</code>, <code>primitive-virtual-method</code>, <code>quasiquote</code>, <code>quasisyntax</code>, <code>quote</code>, <code>quotient</code>, <code>regex</code>, <code>remainder</code>, <code>report-syntax-error</code>, <code>s16vector</code>, <code>s32vector</code>, <code>s64vector</code>, <code>s8vector</code>, <code>sequence</code>, <code>set!</code>, <code>setter</code>, <code>slot-ref</code>, <code>slot-set!</code>, <code>static-field</code>, <code>string</code>, <code>symbol-read-case</code>, <code>syntax</code>, <code>syntax-&gt;expression</code>, <code>syntax-body-&gt;expression</code>, <code>syntax-case</code>, <code>syntax-error</code>, <code>syntax-pair-&gt;expression</code>, <code>syntax-rules</code>, <code>this</code>, <code>truncate-quotient</code>, <code>truncate-remainder</code>, <code>try-catch</code>, <code>u16vector</code>, <code>u32vector</code>, <code>u64vector</code>, <code>u8vector</code>, <code>vector</code>, <code>vector-append</code>, <code>with-compile-options</code></p>
+<h3 id="mod-kawa.lib.reflection">kawa.lib.reflection</h3>
+<p class="small"><code>kawa/lib/reflection.scm</code> &#8212; 8 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>primitive-array-get</code>, <code>primitive-array-length</code>, <code>primitive-array-new</code>, <code>primitive-array-set</code>, <code>primitive-get-field</code>, <code>primitive-get-static</code>, <code>primitive-set-field</code>, <code>primitive-set-static</code></p>
+<h3 id="mod-kawa.lib.rnrs.arithmetic.bitwise">kawa.lib.rnrs.arithmetic.bitwise</h3>
+<p class="small"><code>kawa/lib/rnrs/arithmetic/bitwise.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.rnrs.hashtables">kawa.lib.rnrs.hashtables</h3>
+<p class="small"><code>kawa/lib/rnrs/hashtables.scm</code> &#8212; 21 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>equal-hash</code>, <code>hashtable-clear!</code>, <code>hashtable-contains?</code>, <code>hashtable-copy</code>, <code>hashtable-delete!</code>, <code>hashtable-entries</code>, <code>hashtable-equivalence-function</code>, <code>hashtable-hash-function</code>, <code>hashtable-keys</code>, <code>hashtable-mutable?</code>, <code>hashtable-ref</code>, <code>hashtable-set!</code>, <code>hashtable-size</code>, <code>hashtable-update!</code>, <code>hashtable?</code>, <code>make-eq-hashtable</code>, <code>make-eqv-hashtable</code>, <code>make-hashtable</code>, <code>string-ci-hash</code>, <code>string-hash</code>, <code>symbol-hash</code></p>
+<h3 id="mod-kawa.lib.rnrs.lists">kawa.lib.rnrs.lists</h3>
+<p class="small"><code>kawa/lib/rnrs/lists.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.rnrs.programs">kawa.lib.rnrs.programs</h3>
+<p class="small"><code>kawa/lib/rnrs/programs.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.rnrs.sorting">kawa.lib.rnrs.sorting</h3>
+<p class="small"><code>kawa/lib/rnrs/sorting.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.rnrs.unicode">kawa.lib.rnrs.unicode</h3>
+<p class="small"><code>kawa/lib/rnrs/unicode.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>string-normalize</code></p>
+<h3 id="mod-kawa.lib.scheme.base">kawa.lib.scheme.base</h3>
+<p class="small"><code>kawa/lib/scheme/base.scm</code> &#8212; 8 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>list-&gt;string</code>, <code>string-append</code>, <code>string-downcase</code>, <code>string-foldcase</code>, <code>string-map</code>, <code>string-upcase</code>, <code>substring</code>, <code>vector-&gt;string</code></p>
+<h3 id="mod-kawa.lib.scheme.case-lambda">kawa.lib.scheme.case-lambda</h3>
+<p class="small"><code>kawa/lib/scheme/case-lambda.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>case-lambda</code></p>
+<h3 id="mod-kawa.lib.scheme.char">kawa.lib.scheme.char</h3>
+<p class="small"><code>kawa/lib/scheme/char.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.complex">kawa.lib.scheme.complex</h3>
+<p class="small"><code>kawa/lib/scheme/complex.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.cxr">kawa.lib.scheme.cxr</h3>
+<p class="small"><code>kawa/lib/scheme/cxr.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.eval">kawa.lib.scheme.eval</h3>
+<p class="small"><code>kawa/lib/scheme/eval.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.file">kawa.lib.scheme.file</h3>
+<p class="small"><code>kawa/lib/scheme/file.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.inexact">kawa.lib.scheme.inexact</h3>
+<p class="small"><code>kawa/lib/scheme/inexact.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.lazy">kawa.lib.scheme.lazy</h3>
+<p class="small"><code>kawa/lib/scheme/lazy.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.load">kawa.lib.scheme.load</h3>
+<p class="small"><code>kawa/lib/scheme/load.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>load</code></p>
+<h3 id="mod-kawa.lib.scheme.process-context">kawa.lib.scheme.process-context</h3>
+<p class="small"><code>kawa/lib/scheme/process-context.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.r5rs">kawa.lib.scheme.r5rs</h3>
+<p class="small"><code>kawa/lib/scheme/r5rs.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>load</code></p>
+<h3 id="mod-kawa.lib.scheme.read">kawa.lib.scheme.read</h3>
+<p class="small"><code>kawa/lib/scheme/read.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>read</code></p>
+<h3 id="mod-kawa.lib.scheme.repl">kawa.lib.scheme.repl</h3>
+<p class="small"><code>kawa/lib/scheme/repl.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>interaction-environment</code></p>
+<h3 id="mod-kawa.lib.scheme.time">kawa.lib.scheme.time</h3>
+<p class="small"><code>kawa/lib/scheme/time.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.scheme.write">kawa.lib.scheme.write</h3>
+<p class="small"><code>kawa/lib/scheme/write.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.srfi.197">kawa.lib.srfi.197</h3>
+<p class="small"><code>kawa/lib/srfi/197.scm</code> &#8212; 6 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>chain</code>, <code>chain-and</code>, <code>chain-lambda</code>, <code>chain-when</code>, <code>nest</code>, <code>nest-reverse</code></p>
+<h3 id="mod-kawa.lib.srfi.253">kawa.lib.srfi.253</h3>
+<p class="small"><code>kawa/lib/srfi/253.scm</code> &#8212; 16 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>%case-lambda-checked</code>, <code>%check-case</code>, <code>%define-checked</code>, <code>%define-checked/returning</code>, <code>%define-record-type-checked</code>, <code>%lambda-checked</code>, <code>%lambda-checked/returning</code>, <code>%wrap-constructor</code>, <code>assume</code>, <code>case-lambda-checked</code>, <code>check-arg</code>, <code>check-case</code>, <code>define-checked</code>, <code>define-record-type-checked</code>, <code>lambda-checked</code>, <code>values-checked</code></p>
+<h3 id="mod-kawa.lib.srfi.26">kawa.lib.srfi.26</h3>
+<p class="small"><code>kawa/lib/srfi/26.scm</code> &#8212; 4 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>cut</code>, <code>cute</code>, <code>srfi-26-internal-cut</code>, <code>srfi-26-internal-cute</code></p>
+<h3 id="mod-kawa.lib.srfi.48">kawa.lib.srfi.48</h3>
+<p class="small"><code>kawa/lib/srfi/48.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.srfi.8">kawa.lib.srfi.8</h3>
+<p class="small"><code>kawa/lib/srfi/8.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>receive</code></p>
+<h3 id="mod-kawa.lib.srfi.95">kawa.lib.srfi.95</h3>
+<p class="small"><code>kawa/lib/srfi/95.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.std_syntax">kawa.lib.std_syntax</h3>
+<p class="small"><code>kawa/lib/std_syntax.scm</code> &#8212; 31 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>...</code>, <code>;</code>, <code>=&gt;</code>, <code>?</code>, <code>_</code>, <code>and</code>, <code>bound-identifier=?</code>, <code>cond</code>, <code>datum-&gt;syntax</code>, <code>datum-&gt;syntax-object</code>, <code>define-procedure</code>, <code>delay</code>, <code>delay-force</code>, <code>deprecated</code>, <code>do</code>, <code>else</code>, <code>free-identifier=?</code>, <code>generate-temporaries</code>, <code>identifier?</code>, <code>lazy</code>, <code>let</code>, <code>let*</code>, <code>or</code>, <code>syntax-&gt;datum</code>, <code>syntax-column</code>, <code>syntax-line</code>, <code>syntax-object-&gt;datum</code>, <code>syntax-source</code>, <code>unquote</code>, <code>unquote-splicing</code>, <code>with-syntax</code></p>
+<h3 id="mod-kawa.lib.strings">kawa.lib.strings</h3>
+<p class="small"><code>kawa/lib/strings.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>define-compare</code></p>
+<h3 id="mod-kawa.lib.strings_ext">kawa.lib.strings_ext</h3>
+<p class="small"><code>kawa/lib/strings_ext.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+<h3 id="mod-kawa.lib.strings_syntax">kawa.lib.strings_syntax</h3>
+<p class="small"><code>kawa/lib/strings_syntax.scm</code> &#8212; 4 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>string-for-each-backwards</code>, <code>string-for-each-forwards</code>, <code>surrogate-pair?</code>, <code>with-start-end</code></p>
+<h3 id="mod-kawa.lib.syntax">kawa.lib.syntax</h3>
+<p class="small"><code>kawa/lib/syntax.scm</code> &#8212; 21 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>$bracket-list$</code>, <code>$format$</code>, <code>$sprintf$</code>, <code>$string$</code>, <code>$string-with-default-format$</code>, <code>$string-with-delimiter-marks$</code>, <code>%match1</code>, <code>%simple-construct-builder</code>, <code>begin-for-syntax</code>, <code>define-alias-parameter</code>, <code>define-for-syntax</code>, <code>define-macro</code>, <code>define-simple-constructor</code>, <code>define-syntax-case</code>, <code>define-values</code>, <code>defmacro</code>, <code>let*-values</code>, <code>let-values</code>, <code>match</code>, <code>unless</code>, <code>when</code></p>
+<h3 id="mod-kawa.lib.system">kawa.lib.system</h3>
+<p class="small"><code>kawa/lib/system.scm</code> &#8212; 3 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>command-parse</code>, <code>pipe-process</code>, <code>run-process-using-sh</code></p>
+<h3 id="mod-kawa.lib.thread">kawa.lib.thread</h3>
+<p class="small"><code>kawa/lib/thread.scm</code> &#8212; 1 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>future</code></p>
+<h3 id="mod-kawa.lib.trace">kawa.lib.trace</h3>
+<p class="small"><code>kawa/lib/trace.scm</code> &#8212; 3 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>%do-trace</code>, <code>trace</code>, <code>untrace</code></p>
+<h3 id="mod-kawa.lib.uniform">kawa.lib.uniform</h3>
+<p class="small"><code>kawa/lib/uniform.scm</code> &#8212; 80 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"><code>f32vector</code>, <code>f32vector-&gt;list</code>, <code>f32vector-length</code>, <code>f32vector-ref</code>, <code>f32vector-set!</code>, <code>f32vector?</code>, <code>f64vector</code>, <code>f64vector-&gt;list</code>, <code>f64vector-length</code>, <code>f64vector-ref</code>, <code>f64vector-set!</code>, <code>f64vector?</code>, <code>list-&gt;f32vector</code>, <code>list-&gt;f64vector</code>, <code>list-&gt;s16vector</code>, <code>list-&gt;s32vector</code>, <code>list-&gt;s64vector</code>, <code>list-&gt;s8vector</code>, <code>list-&gt;u16vector</code>, <code>list-&gt;u32vector</code>, <code>list-&gt;u64vector</code>, <code>list-&gt;u8vector</code>, <code>make-f32vector</code>, <code>make-f64vector</code>, <code>make-s16vector</code>, <code>make-s32vector</code>, <code>make-s64vector</code>, <code>make-s8vector</code>, <code>make-u16vector</code>, <code>make-u32vector</code>, <code>make-u64vector</code>, <code>make-u8vector</code>, <code>s16vector</code>, <code>s16vector-&gt;list</code>, <code>s16vector-length</code>, <code>s16vector-ref</code>, <code>s16vector-set!</code>, <code>s16vector?</code>, <code>s32vector</code>, <code>s32vector-&gt;list</code>, <code>s32vector-length</code>, <code>s32vector-ref</code>, <code>s32vector-set!</code>, <code>s32vector?</code>, <code>s64vector</code>, <code>s64vector-&gt;list</code>, <code>s64vector-length</code>, <code>s64vector-ref</code>, <code>s64vector-set!</code>, <code>s64vector?</code>, <code>s8vector</code>, <code>s8vector-&gt;list</code>, <code>s8vector-length</code>, <code>s8vector-ref</code>, <code>s8vector-set!</code>, <code>s8vector?</code>, <code>u16vector</code>, <code>u16vector-&gt;list</code>, <code>u16vector-length</code>, <code>u16vector-ref</code>, <code>u16vector-set!</code>, <code>u16vector?</code>, <code>u32vector</code>, <code>u32vector-&gt;list</code>, <code>u32vector-length</code>, <code>u32vector-ref</code>, <code>u32vector-set!</code>, <code>u32vector?</code>, <code>u64vector</code>, <code>u64vector-&gt;list</code>, <code>u64vector-length</code>, <code>u64vector-ref</code>, <code>u64vector-set!</code>, <code>u64vector?</code>, <code>u8vector</code>, <code>u8vector-&gt;list</code>, <code>u8vector-length</code>, <code>u8vector-ref</code>, <code>u8vector-set!</code>, <code>u8vector?</code></p>
+<h3 id="mod-kawa.lib.vectors">kawa.lib.vectors</h3>
+<p class="small"><code>kawa/lib/vectors.scm</code> &#8212; 0 names, extracted mechanically; the source is authoritative.</p>
+<p class="names"></p>
+
+<h2 id="appendix-c">Appendix C: build targets and error catalog</h2>
+
+<h3>C.1 Targets</h3>
+
+<table class="grid">
+<thead><tr><th>Target</th><th>Depends on</th></tr></thead>
+<tbody>
+<tr><td><code>all</code></td><td>&#8212;</td></tr>
+<tr><td><code>default</code></td><td>&#8212;</td></tr>
+<tr><td><code>classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>run</code></td><td>&#8212;</td></tr>
+<tr><td><code>runw</code></td><td>&#8212;</td></tr>
+<tr><td><code>build-settings</code></td><td>&#8212;</td></tr>
+<tr><td><code>build-tools</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java1</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java2</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java4</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java5</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java6</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java7</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java8</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java1</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java2</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java4</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java5</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java6</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java7</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-select-java8</code></td><td>&#8212;</td></tr>
+<tr><td><code>select-java-auto</code></td><td>&#8212;</td></tr>
+<tr><td><code>preprocess</code></td><td>&#8212;</td></tr>
+<tr><td><code>make-char-tables</code></td><td>&#8212;</td></tr>
+<tr><td><code>-make-primvector-source</code></td><td>&#8212;</td></tr>
+<tr><td><code>-maybe-generate-simplevector-files</code></td><td>&#8212;</td></tr>
+<tr><td><code>generate-simplevector-files</code></td><td>&#8212;</td></tr>
+<tr><td><code>kawa.sh</code></td><td>&#8212;</td></tr>
+<tr><td><code>java-classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>lib-scm-classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>slib-scm-classes</code></td><td>&#8212;</td></tr>
+<tr><td><code>script-factory-scheme</code></td><td>&#8212;</td></tr>
+<tr><td><code>jar</code></td><td>&#8212;</td></tr>
+<tr><td><code>kawa.bat</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-build</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-generated-simplevector-files</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-tools</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean-dist</code></td><td>&#8212;</td></tr>
+<tr><td><code>clean</code></td><td>&#8212;</td></tr>
+</tbody></table>
+
+<h3>C.2 Error catalog</h3>
+
+<table class="grid">
+<thead><tr><th>Message or symptom</th><th>Layer</th><th>What to inspect</th></tr></thead>
+<tbody>
+<tr><td><code>cannot convert literal (of type &lt;null&gt;) to Type path</code></td><td>compiler type check</td><td>the literal argument and the declared parameter type at the reported file:line; a null literal cannot satisfy a non-null path type</td></tr>
+<tr><td><code>unknown language ...</code></td><td>language registry</td><td>the name passed to <code>Language.getInstance</code>; only four Scheme names are registered</td></tr>
+<tr><td><code>ClassNotFoundException</code> in an Ant task</td><td>build</td><td>Ant's task classpath; <code>kawa.jar</code> must be present before the task runs</td></tr>
+<tr><td><code>VerifyError</code> at class load</td><td>bytecode</td><td>stack discipline, branch targets, and stack-map frames in the emitting node; the source line is usually wrong</td></tr>
+<tr><td><code>SyntaxException</code> with a position</td><td>reader or syntax</td><td>the form at the position; do not catch and discard the <code>SourceError</code></td></tr>
+<tr><td>missing export after import</td><td>module</td><td>the module's <code>export</code> list and the class name actually generated</td></tr>
+<tr><td>stale behavior after edit</td><td>module manager</td><td>file mtime and output class; clean the module or the tree</td></tr>
+<tr><td><code>NumberFormatException</code> from telnet</td><td>entry point</td><td>the port argument; validate before binding</td></tr>
+</tbody>
+</table>
+
+<div class="note">This manual is generated from the tree, not from upstream
+documentation.  Where it disagrees with the source, the source wins.  The
+class index and library surface are mechanical; the architectural
+chapters are explanatory and should be revised when a pass or a package
+contract changes.</div>
+
+</div>
+<div id="footer">Kawa 3.1.1 &#8212; Scheme-only trimmed tree &#8212; single-file XHTML 1.1 / CSS 2.0</div>
+</body>
+</html>

@@ -71,11 +71,8 @@ public class require extends Syntax
         map("pretty-print", SLIB_PREFIX + "pp");
         map("pprint-file", SLIB_PREFIX + "ppfile");
         map("printf", SLIB_PREFIX + "printf");
-        map("xml", SLIB_PREFIX + "XML");
         map("readtable", SLIB_PREFIX + "readtable");
         map("srfi-10", SLIB_PREFIX + "readtable");
-        map("http", "gnu.kawa.servlet.HTTP");
-        map("servlets", "gnu.kawa.servlet.servlets");
         map("srfi-1", SLIB_PREFIX + "srfi1");
         map("list-lib", SLIB_PREFIX + "srfi1");
         map("srfi-2", SLIB_PREFIX + "srfi2");
@@ -110,10 +107,6 @@ public class require extends Syntax
         map("ra-lists", SLIB_PREFIX + "ralists");
         map("regex", "kawa.lib.kawa.regex");
         map("pregexp", SLIB_PREFIX + "pregexp");
-        map("gui", SLIB_PREFIX + "gui");
-        map("swing-gui", SLIB_PREFIX + "swing");
-        map("android-defs", "gnu.kawa.android.defs");
-        map("javafx-defs", "gnu.kawa.javafx.defs");
         map("syntax-utils", SLIB_PREFIX + "syntaxutils");
         map("quaternions", "kawa.lib.kawa.quaternions");
         map("srfi-197", LIB_SRFI_PREFIX + "197");

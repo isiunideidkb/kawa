@@ -118,16 +118,12 @@ public class ApplicationMainSupport
    * element 2 is the name of a static ThreadLocation field. */
   static String[][] propertyFields =
     {
-      { "out:doctype-system", "gnu.xml.XMLPrinter", "doctypeSystem" },
-      { "out:doctype-public", "gnu.xml.XMLPrinter", "doctypePublic" },
       { "out:base", "gnu.kawa.functions.DisplayFormat", "outBase" },
       { "out:radix", "gnu.kawa.functions.DisplayFormat", "outRadix" },
       { "out:line-length", "gnu.kawa.io.PrettyWriter", "lineLengthLoc" },
       { "out:right-margin", "gnu.kawa.io.PrettyWriter", "lineLengthLoc" },
       { "out:miser-width", "gnu.kawa.io.PrettyWriter", "miserWidthLoc" },
       { "out:print-circle", "gnu.kawa.io.PrettyWriter", "isSharing" },
-      { "out:xml-indent", "gnu.xml.XMLPrinter", "indentLoc" },
-      { "display:toolkit", "gnu.kawa.models.Display", "myDisplay" },
       { "console:prompt1", "gnu.kawa.io.CheckConsole", "prompt1" },
       { "console:prompt2", "gnu.kawa.io.CheckConsole", "prompt2" },
       { "console:use-jline", "gnu.kawa.io.CheckConsole", "useJLine" },
