@@ -2,11 +2,67 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
 
 /** Class to read a ClassType from a DataInputStream (.class file).
+ *
+ * <p>This class is the entry point through which {@code .class} files are
+ * loaded into Kawa's type environment (the {@link Type#lookupType} registry).
+ * The loading policy is implemented here:
+ *
+ * <ol>
+ *   <li>Every class that is loaded lands in the runtime namespace
+ *       {@value #RUNTIME_NAMESPACE}: a class {@code foo.Bar} becomes
+ *       {@code gnu.kawa.runtime.foo.Bar}.  The whole class file is rewritten
+ *       with ASM 9.6 ({@link ClassRemapper}) before it is parsed, so the
+ *       class's own name, its super types, descriptors, signatures, frames,
+ *       annotations and its instruction operands all agree on the new
+ *       name.</li>
+ *   <li>If that name is already taken in the environment, the two classes are
+ *       compared by shape (access bits, super class, interfaces, field and
+ *       method name/descriptor sets).  Identical shape: the existing
+ *       {@code ClassType} is returned and the new bytes are dropped.  Different
+ *       shape: the incoming class is renamed {@code Bar$_1} (then
+ *       {@code Bar$_2}, ...) so both classes stay available under distinct
+ *       names.  Both sides are fingerprinted in the namespace and a class's
+ *       reference to itself becomes a fixed placeholder, so a copy that was
+ *       renamed {@code $_N} is still recognised as the same class.</li>
+ *   <li>Platform types ({@code java.*}, {@code javax.*}, {@code jdk.*},
+ *       {@code sun.*}, {@code com.sun.*}, {@code org.w3c.*}, {@code org.xml.*},
+ *       ASM itself, and anything already inside the namespace) are never
+ *       relocated or renamed: they are owned by the platform loader, and a
+ *       private copy under another name could not be linked to them anyway.
+ *       Those are parsed under their own name, exactly as before.</li>
+ * </ol>
+ *
+ * <p>Scope: this policy governs the .class <em>reading</em> path.  Classes that
+ * Kawa itself generates and hands to {@link ArrayClassLoader} keep their
+ * original names, because the compiler's module identity depends on
+ * class name == module name.
+ *
+ * <p>Known ordering caveat: a reference to a class that has not been loaded yet
+ * is rewritten to the namespace name without any suffix.  If that class later
+ * turns out to collide and gets a {@code $_1} suffix, references emitted
+ * earlier still name the unsuffixed class.  Load order therefore matters for
+ * colliding classes; in the normal case (no collision) the mapping is stable.
+ *
  * @author Per Bothner
  */
 
@@ -14,6 +70,49 @@ public class ClassFileInput extends DataInputStream
 {
   ClassType ctype;
   InputStream str;
+
+  /** Namespace every loaded class is placed in. */
+  public static final String RUNTIME_NAMESPACE = "gnu.kawa.runtime";
+
+  /** Same as {@link #RUNTIME_NAMESPACE}, in internal ({@code '/'}) form. */
+  static final String RUNTIME_NAMESPACE_INTERNAL = "gnu/kawa/runtime";
+
+  /** Suffix appended when a loaded class collides with a different class. */
+  static final String COLLISION_SUFFIX = "$_";
+
+  /** Highest collision index tried before giving up ({@code $_1 .. $_999}). */
+  private static final int MAX_COLLISION_INDEX = 999;
+
+  /** Names that are never relocated nor registered by this class. */
+  private static final String[] PLATFORM_PREFIXES =
+    { "java/", "javax/", "jdk/", "sun/", "com/sun/",
+      "org/w3c/", "org/xml/", "org/objectweb/asm/",
+      RUNTIME_NAMESPACE_INTERNAL + "/" };
+
+  /** Shape mask used in fingerprints.
+   *
+   * <p>Only the bits whose meaning is the same in a class file and in
+   * {@code java.lang.reflect.Modifier}: JVMS 4.1 assigns public {@code
+   * 0x0001}, final {@code 0x0010}, interface {@code 0x0200}, abstract
+   * {@code 0x0400}, annotation {@code 0x2000} and enum {@code 0x4000}, and
+   * {@code java.lang.Class.getModifiers()} (JDK 21 API) is specified to
+   * return those same JVM constants.  {@code ACC_SYNTHETIC} ({@code 0x1000})
+   * is left out: it is an access flag of the class file but not one that
+   * {@code getModifiers()} is specified to report, so including it would make
+   * the two descriptions of one class disagree at random. */
+  private static final int SHAPE_ACCESS_MASK = 0x0001 | 0x0010 | 0x0200
+    | 0x0400 | 0x2000 | 0x4000; // public, final, interface, abstract,
+                                // annotation, enum
+
+  /** Allocated name (internal form) to class shape.
+   * Concurrent, because classes can be read while another thread compiles. */
+  private static final Map<String, String> allocatedShapes
+    = new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+  /** Original name (internal form) to relocated name (internal form).
+   * Concurrent for the same reason. */
+  private static final Map<String, String> relocatedNames
+    = new java.util.concurrent.ConcurrentHashMap<String, String>();
 
   public ClassFileInput (InputStream str)
        throws IOException
@@ -41,9 +140,529 @@ public class ClassFileInput extends DataInputStream
   public static ClassType readClassType (InputStream str)
        throws IOException, ClassFormatError
   {
-    ClassType ctype = new ClassType();
-    new ClassFileInput(ctype, str);
+    return readClassType (str, true);
+  }
+
+  /** Read a class, optionally applying the runtime-namespace policy.
+   *
+   * <p>{@code relocate} is meant for callers that need to introspect a class
+   * which also exists, under its own name, in the running JVM: pass
+   * {@code false} to get the bytes parsed verbatim.
+   */
+  public static ClassType readClassType (InputStream str, boolean relocate)
+       throws IOException, ClassFormatError
+  {
+    return readClassType (readAll (str), relocate);
+  }
+
+  /** Read a class from an in-memory class file.
+   *
+   * @param bytes the class file, already read
+   * @param relocate whether to apply the runtime-namespace policy
+   */
+  public static ClassType readClassType (byte[] bytes, boolean relocate)
+       throws IOException, ClassFormatError
+  {
+    byte[] classBytes = bytes;
+    if (relocate)
+      {
+        ClassReader reader;
+        try
+          {
+            reader = new ClassReader (classBytes);
+          }
+        catch (RuntimeException ex)
+          {
+            throw new ClassFormatError (ex.toString());
+          }
+        String original = reader.getClassName();
+        if (! isPlatformName (original))
+          {
+            String shape = shapeOf (reader, original);
+            Resolution resolution = resolve (original, shape);
+            if (resolution.reuse != null)
+              return resolution.reuse;         // identical class: reuse it
+            // resolve always answers with a namespace name, which differs
+            // from the name in the file; rewrite the whole class to it.
+            classBytes = relocate (classBytes, reader, original,
+                                   resolution.name);
+            relocateReferencesOfSelf (original, resolution.name);
+            ClassType ctype = parse (classBytes);
+            ClassType previous = register (ctype);
+            if (previous != null)
+              return previous;
+            return ctype;
+          }
+      }
+    return parse (classBytes);
+  }
+
+  /** Parse class bytes, bypassing the namespace policy.
+   * Useful for callers that want the class exactly as it is on disk. */
+  public static ClassType readClassTypeRaw (byte[] bytes)
+       throws IOException, ClassFormatError
+  {
+    return parse (bytes);
+  }
+
+  private static ClassType parse (byte[] bytes)
+       throws IOException, ClassFormatError
+  {
+    ClassType ctype = new ClassType ();
+    new ClassFileInput (ctype, new ByteArrayInputStream (bytes));
     return ctype;
+  }
+
+  private static byte[] readAll (InputStream str) throws IOException
+  {
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream ();
+    byte[] buffer = new byte[8192];
+    for (;;)
+      {
+        int count = str.read (buffer);
+        if (count <= 0)
+          break;
+        out.write (buffer, 0, count);
+      }
+    return out.toByteArray ();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Runtime namespace policy                                           */
+  /* ------------------------------------------------------------------ */
+
+  /** Result of a name lookup: the name to use, and an already-loaded
+   * identical class if there is one. */
+  static final class Resolution
+  {
+    final String name;
+    final ClassType reuse;
+
+    Resolution (String name, ClassType reuse)
+    {
+      this.name = name;
+      this.reuse = reuse;
+    }
+  }
+
+  /** True for names owned by the platform loader (never relocated). */
+  static boolean isPlatformName (String internalName)
+  {
+    if (internalName == null || internalName.length() == 0)
+      return true;
+    for (int i = 0;  i < PLATFORM_PREFIXES.length;  i++)
+      {
+        if (internalName.startsWith (PLATFORM_PREFIXES[i]))
+          return true;
+      }
+    return false;
+  }
+
+  /** Look up or allocate the name a class should be loaded under.
+   *
+   * @param original the class's own name, in internal form
+   * @param shape the class fingerprint, see {@link #shapeOf(ClassReader)}
+   * @return the name to use and, when an identical class is already in the
+   *   environment, that class
+   */
+  static synchronized Resolution resolve (String original, String shape)
+  {
+    String base = RUNTIME_NAMESPACE_INTERNAL + '/' + original;
+    Resolution found = lookup (base, shape);
+    if (found != null)
+      return found;
+
+    for (int i = 1;  i <= MAX_COLLISION_INDEX;  i++)
+      {
+        String candidate = base + COLLISION_SUFFIX + i;
+        found = lookup (candidate, shape);
+        if (found != null)
+          return found;
+      }
+    throw new ClassFormatError
+      ("cannot allocate a name for " + original.replace ('/', '.'));
+  }
+
+  /** Try one candidate name.
+   * @return null if the name is taken by a class of a different shape, else
+   *   the resolution (possibly pointing at the existing identical class)
+   */
+  private static Resolution lookup (String name, String shape)
+  {
+    String knownShape = allocatedShapes.get (name);
+    if (knownShape != null)
+      {
+        if (knownShape.equals (shape))
+          {
+            // The name is already allocated to this exact shape.  It may
+            // not be registered yet, because another thread is between
+            // resolve() and register() with the same bytes.  Reusing the
+            // name is still right: register() keeps whichever copy lands
+            // first and returns it for the other one.
+            ClassType existing
+              = asClassType (Type.lookupType (name.replace ('/', '.')));
+            return new Resolution (name, existing);
+          }
+        return null;
+      }
+
+    ClassType existing
+      = asClassType (Type.lookupType (name.replace ('/', '.')));
+    if (existing == null)
+      {
+        allocatedShapes.put (name, shape);
+        return new Resolution (name, null);
+      }
+    String existingShape = shapeOfClassType (existing);
+    if (existingShape != null && existingShape.equals (shape))
+      {
+        allocatedShapes.put (name, shape);
+        return new Resolution (name, existing);
+      }
+    return null;
+  }
+
+  private static ClassType asClassType (Type type)
+  {
+    return type instanceof ClassType ? (ClassType) type : null;
+  }
+
+  /** Install a freshly read class in the environment.
+   * <p>Synchronized on the same monitor as {@link #resolve}: the type
+   * registry is a plain HashMap, and resolution followed by registration
+   * must look atomic to a second thread that is reading the same class.
+   * @return an already present class that must be used instead, or null
+   */
+  private static synchronized ClassType register (ClassType ctype)
+  {
+    String name = ctype.getName ();
+    if (name == null)
+      return null;
+    String internal = internalize (name);
+    if (isPlatformName (internal))
+      return null;
+    Type previous = Type.lookupType (name);
+    if (previous instanceof ClassType && previous != ctype)
+      {
+        ClassType old = (ClassType) previous;
+        String oldShape = shapeOfClassType (old);
+        String newShape = shapeOfClassType (ctype);
+        if (oldShape != null && oldShape.equals (newShape))
+          return old;
+      }
+    Type.mapNameToType.put (name, ctype);
+    return null;
+  }
+
+  private static String internalize (String name)
+  {
+    return name.replace ('.', '/');
+  }
+
+  /** Stands for the name of the class being fingerprinted, wherever a class
+   * file refers to that class itself.  A fingerprint must not depend on which
+   * name a class was filed under: the same class read twice may have been
+   * renamed between the two reads (that is what {@code $_N} is for), and it
+   * still has to be recognised as the same class. */
+  private static final String SELF_NAME = "<self>";
+
+  /** A class name as it appears in a fingerprint: in the namespace, or
+   * {@link #SELF_NAME} for the class itself. */
+  static String canonicalName (String internalName, String self)
+  {
+    if (internalName == null)
+      return null;
+    if (internalName.equals (self))
+      return SELF_NAME;
+    return mapName (internalName);
+  }
+
+  /** The same for a field or method descriptor: the class itself becomes
+   * {@link #SELF_NAME} in every object type the descriptor mentions, arrays
+   * included. */
+  static String canonicalDescriptor (String descriptor, String self)
+  {
+    if (descriptor == null)
+      return null;
+    StringBuilder buf = new StringBuilder (descriptor.length ());
+    int pos = 0;
+    while (pos < descriptor.length ())
+      {
+        char ch = descriptor.charAt (pos);
+        if (ch == 'L')
+          {
+            int end = descriptor.indexOf (';', pos);
+            if (end < 0)
+              {
+                // Malformed descriptor: keep the remainder verbatim, so the
+                // fingerprint still distinguishes what it can.
+                buf.append (descriptor, pos, descriptor.length ());
+                pos = descriptor.length ();
+                break;
+              }
+            buf.append ('L');
+            buf.append (canonicalName (descriptor.substring (pos + 1, end), self));
+            buf.append (';');
+            pos = end + 1;
+          }
+        else
+          {
+            buf.append (ch);
+            pos++;
+          }
+      }
+    return buf.toString ();
+  }
+
+  /** Record the mapping, so later classes referencing {@code original}
+   * are rewritten to the name chosen for it. */
+  static synchronized void relocateReferencesOfSelf (String original,
+                                                     String effective)
+  {
+    relocatedNames.put (original, effective);
+  }
+
+  /** Rewrite a class file so that the class is named {@code effective}
+   * and every reference to {@code original} points there too. */
+  private static byte[] relocate (byte[] bytes, ClassReader reader,
+                                  String original, String effective)
+  {
+    ClassWriter writer = new ClassWriter (0);
+    Remapper remapper = new NamespaceRemapper (original, effective);
+    reader.accept (new ClassRemapper (writer, remapper), 0);
+    return writer.toByteArray ();
+  }
+
+  /** Maps a class name to the name it has in the runtime namespace.
+   * Names already assigned keep their assignment; unknown non-platform
+   * names get the plain namespace prefix. */
+  static String mapName (String internalName)
+  {
+    if (internalName == null || internalName.length () == 0)
+      return internalName;
+    String known = relocatedNames.get (internalName);
+    if (known != null)
+      return known;
+    if (isPlatformName (internalName))
+      return internalName;
+    return RUNTIME_NAMESPACE_INTERNAL + '/' + internalName;
+  }
+
+  /** Remapper for the loading path. */
+  private static final class NamespaceRemapper extends Remapper
+  {
+    private final String original;
+    private final String effective;
+
+    NamespaceRemapper (String original, String effective)
+    {
+      this.original = original;
+      this.effective = effective;
+    }
+
+    public String map (String internalName)
+    {
+      if (internalName == null)
+        return null;
+      if (internalName.equals (original))
+        return effective;
+      return mapName (internalName);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Class fingerprints ("class 特征")                                  */
+  /* ------------------------------------------------------------------ */
+
+  /** Structural fingerprint of a class file, computed without parsing it.
+   *
+   * <p>Two classes with the same fingerprint have the same access bits, super
+   * class, interface list, and the same set of field/method
+   * name+descriptor pairs.
+   *
+   * <p>Every name is first put through {@link #canonicalName} and {@link
+   * #canonicalDescriptor}, so the fingerprint of a class file and the
+   * fingerprint of the same class already in the environment (whose names are
+   * already the namespace ones) are comparable: both are expressed in the
+   * namespace, and a reference to the class itself is replaced by
+   * {@link #SELF_NAME} either way, since the class may end up under
+   * {@code $_N} and must still be recognised as the same class.
+   *
+   * @param self the class's own name in internal form, as written in the file
+   */
+  static String shapeOf (ClassReader reader, String self)
+  {
+    final List<String> fields = new ArrayList<String> ();
+    final List<String> methods = new ArrayList<String> ();
+    final String[] superName = new String[1];
+    final String[] interfaces = new String[1];
+    final int[] access = new int[1];
+
+    reader.accept (new ClassVisitor (Opcodes.ASM9)
+      {
+        public void visit (int version, int flags, String name,
+                           String signature, String parent, String[] ifaces)
+        {
+          access[0] = flags;
+          superName[0] = canonicalName (parent, self);
+          if (ifaces == null)
+            interfaces[0] = "";
+          else
+            {
+              List<String> sorted = new ArrayList<String> ();
+              for (int i = 0;  i < ifaces.length;  i++)
+                sorted.add (canonicalName (ifaces[i], self));
+              Collections.sort (sorted);
+              StringBuilder buf = new StringBuilder ();
+              for (int i = 0;  i < sorted.size ();  i++)
+                {
+                  if (i > 0)
+                    buf.append (',');
+                  buf.append (sorted.get (i));
+                }
+              interfaces[0] = buf.toString ();
+            }
+        }
+
+        public FieldVisitor visitField (int flags, String name,
+                                        String descriptor, String signature,
+                                        Object value)
+        {
+          fields.add (name + ':' + canonicalDescriptor (descriptor, self));
+          return null;
+        }
+
+        public MethodVisitor visitMethod (int flags, String name,
+                                          String descriptor,
+                                          String signature,
+                                          String[] exceptions)
+        {
+          methods.add (name + ':' + canonicalDescriptor (descriptor, self));
+          return null;
+        }
+      }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG
+         | ClassReader.SKIP_FRAMES);
+
+    return shape (access[0], superName[0], interfaces[0], fields, methods);
+  }
+
+  /** Structural fingerprint of a class already in the environment.
+   * Returns null if the class cannot be described, which callers treat as
+   * "different". */
+  static String shapeOfClassType (ClassType ctype)
+  {
+    try
+      {
+        String self = internalize (ctype.getName ());
+        // Use the field rather than getReflectClass(): the latter would try
+        // to load the class by name, which is pointless for a class that was
+        // just read out of a file.
+        java.lang.Class<?> reflect = ctype.reflectClass;
+        if (reflect != null)
+          return shapeOfClass (reflect, self);
+        return shapeOfModel (ctype, self);
+      }
+    catch (LinkageError ex)
+      {
+        // Describing a class through reflection needs its field and method
+        // types to be resolvable; Class.getDeclaredFields() throws
+        // NoClassDefFoundError (a LinkageError) when one of them is not.
+        return null;
+      }
+    catch (RuntimeException ex)
+      {
+        return null;
+      }
+  }
+
+  private static String shapeOfModel (ClassType ctype, String self)
+  {
+    List<String> fields = new ArrayList<String> ();
+    for (Field field = ctype.getFields ();  field != null;  field = field.next)
+      fields.add (field.getName () + ':'
+                  + canonicalDescriptor (field.getType ().getSignature (), self));
+
+    List<String> methods = new ArrayList<String> ();
+    for (Method method = ctype.getMethods ();  method != null;
+         method = method.next)
+      methods.add (method.getName () + ':'
+                   + canonicalDescriptor (method.getSignature (), self));
+
+    List<String> ifaces = new ArrayList<String> ();
+    if (ctype.interfaces != null)
+      {
+        for (int i = 0;  i < ctype.interfaces.length;  i++)
+          ifaces.add (canonicalName
+                      (internalize (ctype.interfaces[i].getName ()), self));
+      }
+    ClassType parent = ctype.getSuperclass ();
+    String parentName = parent == null ? null
+      : canonicalName (internalize (parent.getName ()), self);
+    return shape (ctype.access_flags, parentName, join (ifaces), fields,
+                  methods);
+  }
+
+  /** Structural fingerprint of a class known through reflection. */
+  static String shapeOfClass (java.lang.Class<?> clazz, String self)
+  {
+    List<String> fields = new ArrayList<String> ();
+    java.lang.reflect.Field[] declaredFields = clazz.getDeclaredFields ();
+    for (int i = 0;  i < declaredFields.length;  i++)
+      {
+        fields.add (declaredFields[i].getName () + ':'
+                    + canonicalDescriptor
+                      (org.objectweb.asm.Type.getType
+                       (declaredFields[i].getType ()).getDescriptor (), self));
+      }
+
+    List<String> methods = new ArrayList<String> ();
+    java.lang.reflect.Method[] declaredMethods = clazz.getDeclaredMethods ();
+    for (int i = 0;  i < declaredMethods.length;  i++)
+      {
+        methods.add (declaredMethods[i].getName () + ':'
+                     + canonicalDescriptor
+                       (org.objectweb.asm.Type.getMethodDescriptor
+                        (declaredMethods[i]), self));
+      }
+
+    List<String> ifaces = new ArrayList<String> ();
+    java.lang.Class<?>[] parentInterfaces = clazz.getInterfaces ();
+    for (int i = 0;  i < parentInterfaces.length;  i++)
+      ifaces.add (canonicalName
+                  (internalize (parentInterfaces[i].getName ()), self));
+
+    java.lang.Class<?> parent = clazz.getSuperclass ();
+    String parentName = parent == null ? null
+      : canonicalName (internalize (parent.getName ()), self);
+    return shape (clazz.getModifiers (), parentName, join (ifaces), fields,
+                  methods);
+  }
+
+  private static String shape (int access, String superName,
+                               String interfaces, List<String> fields,
+                               List<String> methods)
+  {
+    List<String> fieldCopy = new ArrayList<String> (fields);
+    List<String> methodCopy = new ArrayList<String> (methods);
+    Collections.sort (fieldCopy);
+    Collections.sort (methodCopy);
+    return "A:" + (access & SHAPE_ACCESS_MASK)
+      + "|S:" + (superName == null ? "" : superName)
+      + "|I:" + (interfaces == null ? "" : interfaces)
+      + "|F:" + join (fieldCopy)
+      + "|M:" + join (methodCopy);
+  }
+
+  private static String join (List<String> entries)
+  {
+    StringBuilder buf = new StringBuilder ();
+    for (int i = 0;  i < entries.size ();  i++)
+      {
+        if (i > 0)
+          buf.append (',');
+        buf.append (entries.get (i));
+      }
+    return buf.toString ();
   }
 
   public boolean readHeader () throws IOException

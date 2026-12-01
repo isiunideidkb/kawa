@@ -61,6 +61,51 @@ public class BeginExp extends Expression
           return QuoteExp.voidExp;
         if (len == 1)
           return canonicalize(bexp.exps[0]);
+        // Flatten nested begins that have no compile options.  Macro
+        // expansion creates these routinely; flattening keeps later
+        // passes and the emitter from walking a tree of one-child shells.
+        int total = 0;
+        boolean nested = false;
+        for (int i = 0; i < len; i++) {
+          Expression e = bexp.exps[i];
+          if (e instanceof BeginExp
+              && ((BeginExp) e).compileOptions == null) {
+            nested = true;
+            total += ((BeginExp) e).length;
+          } else {
+            total++;
+          }
+        }
+        if (nested) {
+          if (total == 0)
+            return QuoteExp.voidExp;
+          if (total == 1) {
+            for (int i = 0; i < len; i++) {
+              Expression e = bexp.exps[i];
+              if (e instanceof BeginExp
+                  && ((BeginExp) e).compileOptions == null) {
+                if (((BeginExp) e).length == 1)
+                  return canonicalize(((BeginExp) e).exps[0]);
+              } else {
+                return canonicalize(e);
+              }
+            }
+          }
+          Expression[] flat = new Expression[total];
+          int at = 0;
+          for (int i = 0; i < len; i++) {
+            Expression e = bexp.exps[i];
+            if (e instanceof BeginExp
+                && ((BeginExp) e).compileOptions == null) {
+              BeginExp child = (BeginExp) e;
+              System.arraycopy(child.exps, 0, flat, at, child.length);
+              at += child.length;
+            } else {
+              flat[at++] = e;
+            }
+          }
+          return new BeginExp(flat);
+        }
       }
     return exp;
   }

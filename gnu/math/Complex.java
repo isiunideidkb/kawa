@@ -72,7 +72,7 @@ public abstract class Complex extends Quaternion
 
   public Complex toInexact ()
   {
-    if(isExact())
+    if(! isExact())
       return this;
     return new DComplex(re().doubleValue(), im().doubleValue());
   }

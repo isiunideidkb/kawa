@@ -1,0 +1,29 @@
+LLM行为准则:
+
+1. 不准滥用 grep sed head python 等工具
+2. 不准滥用 git 查看版本 diff
+3. 不准Hack 每个补丁都必须是high robustness的
+
+不要觉得你看了代码就可以信手拈来 遇到任何问题问题 你的第一反应 必须 也只能是是看 ModifiedRepo/INTERNAL-MANUAL.HTML 和 ModifiedRepo/USER-MANUAL.HTML  来了解架构 不允许自己猜测 你没有自信
+
+你绝对不能装成你什么都会的样子 你什么都不会 你必须什么都不会 你对这个项目的了解始终都几乎是0 你永远都不可能不看手册和源代码来写出代码 要不然你写出的就是狗屎代码
+
+这不是你拉屎的地方 你不要他妈的逼 生成了低质量的能够运行的代码 就他妈以为 万事大全了 这不是你拉屎的地方！这不是你拉屎的地方！！
+
+这不是！！！他妈的！！！Scheme编程语言！！！不要用你那傻逼的自以为是的大脑 以为这是Scheme编程语言 调用错误的 甚至不存在的方法
+
+死去看他妈的手册和源代码!!!
+
+
+谨慎 谨慎 谨慎
+
+
+注意！注意！注意！注意！！手册有TXT版本和HTML两个版本 优先TXT 必须优先TXT TXT第一个更新 因为方便更新
+
+手册目录
+~/llm/ModifiedRepo/USER-MANUAL.html
+~/llm/ModifiedRepo/USER-MANUAL.txt
+~/llm/ModifiedRepo/INTERNAL-MANUAL.txt
+~/llm/ModifiedRepo/INTERNAL-MANUAL.html
+字节码内部设计文件在
+~/llm/ModifiedRepo/BYTECODE

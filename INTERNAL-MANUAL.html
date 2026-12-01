@@ -130,6 +130,7 @@ table.meta th, table.meta td {
 <tr><th>Audience</th><td>people who must patch the compiler, reader, run-time, or build</td></tr>
 <tr><th>Rule</th><td><code>gnu.*</code> is the library layer; <code>kawa.*</code> is the application layer; dependencies point downward only</td></tr>
 <tr><th>Format</th><td>single-file XHTML 1.1, CSS 2.0, no JavaScript</td></tr>
+<tr><th>Companion</th><td><code>USER-MANUAL.html</code> for the user-facing view; <code>BYTECODE</code> (plain text) for the class-file format and the writer and reader algorithms</td></tr>
 </table>
 
 
@@ -155,9 +156,13 @@ table.meta th, table.meta td {
 <li><a href="#tombstones">Tombstones: what the trim took</a></li>
 <li><a href="#bugs">Bug register and the robustness audit</a></li>
 <li><a href="#open">Open items and the frozen TODO</a></li>
+<li><a href="#classfile-write">The class-file writer: AsmClassWriter</a></li>
+<li><a href="#classfile-read">The class-file reader: ClassFileInput</a></li>
+<li><a href="#tests">The test harness</a></li>
 <li><a href="#appendix-a">Appendix A: complete class index</a></li>
 <li><a href="#appendix-b">Appendix B: library surface</a></li>
 <li><a href="#appendix-c">Appendix C: build targets and error catalog</a></li>
+<li><a href="#appendix-d">Appendix D: undocumented or easy-to-miss contracts</a></li>
 </ol>
 </div>
 
@@ -207,8 +212,15 @@ usually a sign that the feature belongs in <code>kawa.standard</code> or
 <code>kawa.lang</code> instead.</p>
 
 <h3>1.1 Source size</h3>
-<p>548 Java files, plus 95 Scheme library files.  The heavy packages are
-<code>gnu.expr</code> (77 Java files), <code>gnu.bytecode</code> (60),
+<p>548 hand-written Java type files, plus 95 Scheme library files.  The
+checkout also contains <code>kawa/lib/package-info.java</code> and the
+configure-generated <code>kawa/Version.java</code>, and the build
+generates sixteen <code>gnu/lists/*Vector.java</code> sources, so a built
+tree contains 566 Java files.  The package counts below and in Appendix
+A are of hand-written type files only; that is why <code>gnu.lists</code>
+reads 55 rather than 71 and the root <code>kawa</code> package reads 8
+rather than 9.  The heavy packages are <code>gnu.expr</code> (77 Java
+files), <code>gnu.bytecode</code> (61),
 <code>gnu.kawa.functions</code> (58), <code>gnu.mapping</code> (57),
 <code>gnu.lists</code> (55), <code>kawa.standard</code> (46),
 <code>kawa.lang</code> (33), <code>gnu.math</code> (31),
@@ -216,7 +228,8 @@ usually a sign that the feature belongs in <code>kawa.standard</code> or
 <code>gnu.kawa.io</code> (19), <code>gnu.kawa.util</code> (18),
 <code>gnu.kawa.format</code> (13), <code>gnu.text</code> (12),
 <code>gnu.kawa.ant</code> (5), and the root <code>kawa</code> package (8).
-Counts are of <code>*.java</code> in the immediate directory, not recursive.</p>
+Counts are of <code>*.java</code> in the immediate directory, not
+recursive.</p>
 
 
 <h2 id="packages">2. Package inventory and ownership</h2>
@@ -228,23 +241,23 @@ A lists every public type in every package.</p>
 <table class="grid">
 <thead><tr><th>Package</th><th>Files</th><th>Owns</th><th>Key types</th></tr></thead>
 <tbody>
-<tr><td><code>gnu.bytecode</code></td><td>60</td><td>JVM class-file model and emitter</td><td>ClassType, Method, Field, CodeAttr, ConstantPool, Type, StackMap, Label, Scope, Variable</td></tr>
+<tr><td><code>gnu.bytecode</code></td><td>61</td><td>JVM class-file model, writer and reader</td><td>ClassType, Method, Field, CodeAttr, ConstantPool, Type, StackMapTableAttr, Label, Scope, Variable, AsmClassWriter, ClassFileInput</td></tr>
 <tr><td><code>gnu.expr</code></td><td>77</td><td>generic compiler, IR, passes, modules</td><td>Language, Compilation, Expression, Declaration, LambdaExp, ModuleExp, ApplyExp, Target family</td></tr>
-<tr><td><code>gnu.lists</code></td><td>55</td><td>sequence abstraction and storage</td><td>Sequence, LList, Pair, FVector, PrimVector, CharBuffer, Consumer, arrays</td></tr>
-<tr><td><code>gnu.mapping</code></td><td>57</td><td>procedure and environment model</td><td>Procedure, MethodProc, CallContext, ArgList, Symbol, Namespace, Location, Values</td></tr>
+<tr><td><code>gnu.lists</code></td><td>55 + 16 generated</td><td>sequence abstraction and storage</td><td>Sequence, LList, Pair, FVector, AVector, S8Vector, CharBuffer, Consumer, Arrays</td></tr>
+<tr><td><code>gnu.mapping</code></td><td>57</td><td>procedure and environment model</td><td>Procedure, MethodProc, GenericProc, CallContext, ArgList, Symbol, Namespace, Location, Values</td></tr>
 <tr><td><code>gnu.math</code></td><td>31</td><td>numeric tower</td><td>Numeric, IntNum, RatNum, RealNum, DFloNum, Complex, Quantity, Unit, MPN</td></tr>
 <tr><td><code>gnu.text</code></td><td>12</td><td>characters, lexing, diagnostics</td><td>Char, Lexer, SourceMessages, SourceError, SyntaxException, StringCursor</td></tr>
 <tr><td><code>gnu.kawa.lispexpr</code></td><td>27</td><td>Lisp/Scheme reader</td><td>LispReader, ReadTable, ReaderDispatch, ReaderQuote, ReaderVector, LispLanguage</td></tr>
 <tr><td><code>gnu.kawa.io</code></td><td>19</td><td>ports, paths, console</td><td>InPort, OutPort, Binary ports, Path, FilePath, URIPath, TtyInPort, CheckConsole</td></tr>
-<tr><td><code>gnu.kawa.functions</code></td><td>58</td><td>Scheme primitives in Java</td><td>AddOp, MultiplyOp, Apply, Display, Write, Format, ArrayRef, Convert, ParseFormat</td></tr>
-<tr><td><code>gnu.kawa.reflect</code></td><td>28</td><td>Java reflection bridge</td><td>Invoke, SlotGet, SlotSet, ClassMethods, InstanceOf, TypeProxy, FieldLocation</td></tr>
+<tr><td><code>gnu.kawa.functions</code></td><td>58</td><td>Scheme primitives in Java</td><td>AddOp, MultiplyOp, Apply, DisplayFormat, Format, ArrayRef, Convert, ParseFormat</td></tr>
+<tr><td><code>gnu.kawa.reflect</code></td><td>28</td><td>Java reflection bridge</td><td>Invoke, SlotGet, SlotSet, ClassMethods, InstanceOf, LazyType, FieldLocation</td></tr>
 <tr><td><code>gnu.kawa.format</code></td><td>13</td><td>output formatting framework</td><td>AbstractFormat, GenericFormat, CompoundFormat, IntegerFormat, LiteralFormat</td></tr>
 <tr><td><code>gnu.kawa.util</code></td><td>18</td><td>utilities and build helper</td><td>PreProcess, GeneralHashTable, WeakHashTable, IntHashTable, Signals, ExitCalled</td></tr>
-<tr><td><code>gnu.kawa.ant</code></td><td>5</td><td>Ant tasks</td><td>Kawac, XCopy, PreProcess driver</td></tr>
+<tr><td><code>gnu.kawa.ant</code></td><td>5</td><td>Ant tasks</td><td>Kawac, XCopy, Kawa, LineCommenterSet, LineStripperSet</td></tr>
 <tr><td><code>kawa.lang</code></td><td>33</td><td>translator and macro machinery</td><td>Translator, Syntax, SyntaxForm, SyntaxRules, SyntaxCase, Lambda, Quote, Pattern</td></tr>
 <tr><td><code>kawa.standard</code></td><td>46</td><td>Scheme syntax and module forms</td><td>Scheme, SchemeCompilation, define, let, lambda, try_catch, require, import</td></tr>
-<tr><td><code>kawa.lib</code></td><td>1 + 95 scm</td><td>Scheme library</td><td>package-info.java plus kawa/lib/**/*.scm</td></tr>
-<tr><td><code>kawa (root)</code></td><td>8</td><td>command line and REPL</td><td>repl, Shell, Telnet, TelnetRepl, SourceType</td></tr>
+<tr><td><code>kawa.lib</code> / <code>gnu.kawa.slib</code></td><td>1 + 73 scm / 22 scm</td><td>Scheme library</td><td>package-info.java; <code>kawa/lib/**/*.scm</code> plus <code>gnu/kawa/slib/*.scm</code></td></tr>
+<tr><td><code>kawa (root)</code></td><td>8</td><td>command line and REPL</td><td>repl, Shell, Telnet, TelnetRepl, SourceType, SourceMethodType</td></tr>
 </tbody></table>
 
 <h3>2.1 Who calls whom</h3>
@@ -301,10 +314,31 @@ frames.</p>
 <tr><td><code>ConstantPool</code></td><td>the class constant pool</td><td>interned entries; index stability</td></tr>
 <tr><td><code>Label</code>, <code>Fixup</code></td><td>branch and constant-pool fixups</td><td>resolve after code layout</td></tr>
 <tr><td><code>Scope</code>, <code>Variable</code></td><td>lexical ranges and local slots</td><td>slot allocation, live ranges, debug tables</td></tr>
-<tr><td><code>StackMap</code>, <code>StackMapTableAttr</code></td><td>verification frames for Java 7+</td><td>compute frame at branch targets and exception handlers</td></tr>
+<tr><td><code>StackMapTableAttr</code></td><td>verification frames for class-file version 50+</td><td>holds the encoded frame stream; <code>CodeAttr</code> computes entries at branch targets and exception handlers; there is no separate <code>StackMap</code> class</td></tr>
+<tr><td><code>AsmClassWriter</code></td><td>the class-file translator</td><td><code>write(ClassType)</code>: replay the model into ASM, return the bytes</td></tr>
+<tr><td><code>ClassFileInput</code></td><td>the class-file reader</td><td><code>readClassType</code>, the runtime namespace, shape fingerprints</td></tr>
 <tr><td><code>AttrContainer</code> and <code>*Attr</code></td><td>class/method/field attributes</td><td>Code, LineNumberTable, LocalVariableTable, Signature, Exceptions, InnerClasses, annotations</td></tr>
 </tbody>
 </table>
+
+<p>Three <code>ClassType</code> accessors have non-obvious contracts.  A
+parsed class with no interfaces has <code>interfaces == null</code>, so
+<code>getInterfaces()</code> returns <code>null</code>, not a zero-length
+array (the reader allocates the array only when the count is non-zero).
+Callers must distinguish null from empty; <code>tests/reader.scm</code>
+does this for a generated interface-less class.  <code>getDeclaredMethod
+(String, int)</code> matches <b>name plus arity only</b>; if two declared
+methods share both, it throws <code>Error("ambiguous call to
+getDeclaredMethod...")</code> rather than returning the first.  Use the
+<code>(String, Type[])</code> overload for an exact descriptor.  For
+<code>&lt;init&gt;</code> the name/arity overload subtracts the synthetic
+outer-link parameter from the requested count, so "0 arguments" still
+finds a constructor that has one outer-link slot.  <code>
+getDeclaredStaticMethod</code> is the same matcher with a static filter.
+Finally, <code>ClassTypeWriter</code> is not a class-file writer: it is
+the textual disassembler used by <code>CodeAttr.print</code>,
+<code>CodeAttr.disAssemble</code> and the <code>dump</code> tool.  The
+only path that produces a class file is <code>AsmClassWriter</code>.</p>
 
 <h3>3.2 Emission pipeline</h3>
 
@@ -320,25 +354,66 @@ Method.startCode / CodeAttr           choose max_stack, max_locals, local slots
 emitXxx instructions                  push constants, load/store, invoke, branch
         |
         v
-Label fixups                          resolve offsets after all code is emitted
+Label fixups (processFixups)          resolve offsets after all code is emitted
         |
         v
-StackMap computation                  frames at branch targets and handlers
+StackMap computation                  frames at branch targets and handlers,
+                                      encoded into StackMapTableAttr.data
         |
         v
-attributes + constant pool            serialize to DataOutputStream
+ClassType.writeToStream               doFixups, then AsmClassWriter.write(this)
         |
+        v
+AsmClassWriter                        visit header, fields, methods; a
+        |                             CodeTranslator per method body
+        v
+ASM ClassWriter(0)                    constant pool, Code framing, branch
+        |                             widths, StackMapTable, file bytes
         v
 .class bytes                          writeToFile / writeToStream
 </pre>
+
+<p>The split is deliberate.  <code>CodeAttr</code> owns everything that
+needs the compiler's type model: instruction selection, local slots, max
+stack and max locals, branch fixups, exception ranges, line numbers and
+the verification frames.  <code>AsmClassWriter</code> owns everything
+that is pure format: constant-pool indices, instruction encodings,
+attribute envelopes, branch distance, the StackMapTable bytes.  ASM owns
+the file itself.  CodeAttr's code array does contain raw indices into
+Kawa's pool; the writer reads those indices as lookup keys and passes the
+entry values to ASM, so no Kawa index is ever copied into the output
+pool.</p>
+
+<p>Three properties follow, and they are the reason for the design:</p>
+
+<ul>
+<li><b>Frames come from the compiler, not from ASM.</b>
+<code>ClassWriter(0)</code> takes what it is given.  It has to: the
+compiler knows the superclasses of classes generated in the same
+compilation, and ASM's computation would guess <code>Object</code> and be
+refused by the verifier at the point where the value is used.</li>
+<li><b>Offsets are decided once.</b> <code>CodeAttr</code> lays out code
+and resolves fixups before the writer runs; the writer only decodes
+bytes.  ASM decides branch widths again when it re-encodes, but it never
+sees a Kawa offset.</li>
+<li><b>Attributes are translated or refused.</b> There is no path that
+copies an opaque body into the file, because such a body embeds
+constant-pool indices of the file it came from.  The only raw
+attributes written are the zero-length markers
+(<code>Deprecated</code>, <code>Synthetic</code>).</li>
+</ul>
 
 <h3>3.3 Invariants a patch must not break</h3>
 
 <ol>
 <li><b>Constant pool identity.</b> Equal entries are interned; indices are
-assigned once.  Adding an entry after code emission invalidates nothing
-because instructions store symbolic references and resolve at write time;
-do not try to patch raw indices.</li>
+assigned once and are append-only, so adding an entry after code emission
+does not shift the meaning of an earlier index.  But the emitted bytes
+<b>do</b> store those indices: <code>emitFieldop</code> writes
+<code>addFieldRef(field)</code> straight into the code array.  The
+translator looks each index up in <code>ConstantPool</code> and passes the
+entry value to ASM.  Never patch an index by hand, and never assume the
+index survives into the output file.</li>
 <li><b>Stack discipline.</b> Every <code>emitXxx</code> must leave the
 operand stack in the state its name promises.  <code>CodeAttr</code>
 tracks <code>stack</code> depth for <code>max_stack</code>, but it does not
@@ -349,9 +424,14 @@ slots and may reuse them after the live range ends.  A debugger expects
 but misleads.</li>
 <li><b>Stack maps.</b> Modern JVMs verify frames.  A branch target or
 exception handler without a frame fails at class load with
-<code>VerifyError</code>.  The compiler must call
-<code>CodeAttr.setStackMapTable</code> or let <code>Method</code> compute
-it; do not emit raw branches around it.</li>
+<code>VerifyError</code>.  <code>CodeAttr</code> records a frame at every
+branch, switch and handler target and encodes it; <code>AsmClassWriter</code>
+must visit every recorded frame, in increasing offset order, between the
+label and the instruction.  The frame at offset 0 is not optional: a
+backward branch to offset 0 is legal and makes offset 0 a branch target.
+Dropping it, or treating it as "the implicit parameter frame", produces
+<code>Expecting a stackmap frame at branch target 0</code> at class
+load.</li>
 <li><b>Signatures.</b> Generic types are erased; <code>Signature</code>
 attributes are metadata only.  A wrong signature does not change
 execution, but breaks reflection and javac interop.</li>
@@ -359,11 +439,61 @@ execution, but breaks reflection and javac interop.</li>
 
 <h3>3.4 Reading existing classes</h3>
 
-<p><code>ClassType</code> can also read a <code>.class</code> file
-(<code>readClassType</code>) and expose fields and methods without loading
-the class.  The compiler uses this for imports: it can resolve a Java
-member from the classpath without initializing the class.  The same code
-path feeds <code>gnu.kawa.reflect</code>.</p>
+<p><code>ClassFileInput</code> reads a <code>.class</code> file into a
+<code>ClassType</code> without loading the class.  In this tree the
+historical reader is reached in three ways: <code>dump</code> extends
+<code>ClassFileInput</code> and uses its one-argument constructor,
+<code>ListCodeSize</code> and <code>PrimProcedure</code>'s disassembly use
+the <code>(ClassType, InputStream)</code> constructor, and
+<code>tests/reader.scm</code> calls the static <code>readClassType</code>
+policy directly.  No production code calls <code>readClassType</code>
+(21.9), so the policy is an available path rather than a wired-in one.
+The compiler resolves ordinary imports through
+<code>Type.lookupType</code> and the platform loader, not through this
+reader.</p>
+
+<p>The path has a policy layer, but its registration step does not
+currently reach the registry.  A class whose name is not a platform name
+is filed under <code>gnu.kawa.runtime</code>, the whole file is rewritten
+with ASM's <code>ClassRemapper</code> to the new name, then parsed by the
+historical reader in <code>ClassFileInput</code>.  The parser is followed
+by <code>register</code>, which is intended to install the
+<code>ClassType</code> in <code>Type.mapNameToType</code> and to resolve
+collisions by a shape fingerprint: the same shape reuses the existing
+<code>ClassType</code>, a different shape gets <code>XXX$_1</code> (up to
+<code>$_999</code>).  However, <code>register</code> tests the relocated
+internal name with <code>isPlatformName</code>, and
+<code>PLATFORM_PREFIXES</code> contains
+<code>gnu/kawa/runtime/</code>; the test therefore always returns true
+and <code>register</code> returns <code>null</code> without storing
+anything (B-23).</p>
+
+<p>The observable consequences are:</p>
+<ul>
+<li>the name is stable, because <code>allocatedShapes</code> remembers
+that the name was taken and does not append a suffix on a second read;
+but the second read parses again and returns a <i>different</i>
+<code>ClassType</code> object, not the first one;</li>
+<li>the documented "same shape reuses the existing object" branch in
+<code>lookup</code>/<code>register</code> is dead code for every
+policy-read class, because <code>register</code> never installs one;</li>
+<li>a raw <code>readClassTypeRaw</code> parse can still install an
+<i>empty</i> <code>ClassType</code> under the class's own name when a
+field or method descriptor mentions that class: <code>Type.getType</code>
+creates the placeholder while the real parsed <code>ClassType</code> is
+never registered (B-24).</li>
+</ul>
+
+<p>Platform names are never relocated.  They are parsed with the
+historical reader but are not registered by this path either: the
+already-loaded platform class is normally found by
+<code>Type.lookupType</code> first.</p>
+
+<p>Scope: this is the reading path only.  <code>ArrayClassLoader</code> and
+<code>ZipLoader</code> keep defining generated and compiled classes under
+their own names, because the compiler requires class name == module name
+(chapter 14).  Chapter 20 describes the writer; chapter 21 describes the
+policy in full; chapter 22 describes the test harness.</p>
 
 
 <h2 id="expr">4. gnu.expr: the generic compiler</h2>
@@ -385,29 +515,39 @@ is deliberately small: no parsing, no code generation, only policy.</p>
 
 <h3>4.2 Compilation states</h3>
 
-<p><code>Compilation</code> advances a state machine.  The numeric order is
-the contract that passes rely on; a pass that needs a later state cannot
-run earlier.</p>
+<p><code>Compilation</code> advances a state machine.  The state constants
+are sparse and are compared with <code>&gt;=</code>, never derived by
+arithmetic; the numeric gaps leave room for intermediate states but are
+not a public protocol.  A pass that needs a later state cannot run
+earlier.</p>
 
 <table class="grid">
-<thead><tr><th>State</th><th>Value</th><th>Meaning</th><th>What is legal here</th></tr></thead>
+<thead><tr><th>Constant</th><th>Value</th><th>Meaning</th><th>What is legal here</th></tr></thead>
 <tbody>
-<tr><td>PARSE</td><td>0</td><td>source forms are being read</td><td>adds expressions to the module; no analysis done</td></tr>
-<tr><td>MACROEXPAND</td><td>1</td><td>macros may expand</td><td>syntax transformers run; new forms appear</td></tr>
-<tr><td>ANALYZE</td><td>2</td><td>names and types are being resolved</td><td>ReferenceExp resolves; declarations created</td></tr>
-<tr><td>TYPE</td><td>3</td><td>types are inferred/checked</td><td>type fields are stable</td></tr>
-<tr><td>ALLOCATE</td><td>4</td><td>storage is allocated</td><td>lexical slots, frames, literals</td></tr>
-<tr><td>ANALYZE_ONLY</td><td>5</td><td>analysis complete, no code wanted</td><td>used for macro helpers and dry runs</td></tr>
-<tr><td>CLASS_GEN</td><td>6</td><td>class files are being emitted</td><td>no new declarations</td></tr>
-<tr><td>METHOD_GEN</td><td>7</td><td>method bodies are being emitted</td><td>bytecode only</td></tr>
-<tr><td>FINAL</td><td>8</td><td>done</td><td>no more IR changes</td></tr>
+<tr><td><code>PROLOG_PARSING</code></td><td>1</td><td>the module prologue is being read</td><td>the module name and language are not final yet</td></tr>
+<tr><td><code>PROLOG_PARSED</code></td><td>2</td><td>module name and class are known</td><td>the body has not been read</td></tr>
+<tr><td><code>BODY_PARSED</code></td><td>4</td><td>the whole module has been parsed</td><td>top-level forms exist; macros may still expand</td></tr>
+<tr><td><code>RESOLVED</code></td><td>6</td><td>lexical bindings are resolved</td><td>references point at declarations; imports are fixed</td></tr>
+<tr><td><code>PRE_WALKED</code></td><td>8</td><td><code>PushApply</code> is done</td><td>application operands are in evaluation order</td></tr>
+<tr><td><code>WALKED</code></td><td>10</td><td>inlining, lambdas, tail calls and captures are walked</td><td>the lambda tree and capture flags are stable</td></tr>
+<tr><td><code>COMPILE_SETUP</code></td><td>12</td><td>literals, fields and child methods are allocated</td><td>no new declarations; storage shape is fixed</td></tr>
+<tr><td><code>COMPILED</code></td><td>14</td><td>bytecode has been generated</td><td>IR is frozen; only output remains</td></tr>
+<tr><td><code>CLASS_WRITTEN</code></td><td>16</td><td>the class file has been written</td><td>compilation is complete</td></tr>
+<tr><td><code>ERROR_SEEN</code></td><td>100</td><td>a diagnostic was recorded</td><td>no further code generation for this module</td></tr>
 </tbody></table>
+
+<p>The comment in <code>Compilation</code> describes the numbers as "even
+for completed stages, odd for begun but not completed", but the only odd
+constant is <code>PROLOG_PARSING = 1</code>; the rest are even.  Treat the
+comment as historical and the constants as the contract.</p>
 
 <h3>4.3 The IR</h3>
 
-<p>Every node is an <code>Expression</code>.  Nodes are mutable until
-<code>ALLOCATE</code>; after that, rewriting is a bug unless a pass
-explicitly owns the node.</p>
+<p>Every node is an <code>Expression</code>.  Nodes are mutable through
+<code>WALKED</code>; <code>COMPILE_SETUP</code> allocates literals,
+fields and child methods, and after <code>COMPILED</code> the tree is
+frozen.  Rewriting a node after its storage is allocated is a bug unless
+a pass explicitly owns that field.</p>
 
 <table class="grid">
 <thead><tr><th>Node</th><th>Shape</th><th>Role</th></tr></thead>
@@ -434,57 +574,76 @@ explicitly owns the node.</p>
 
 <h3>4.4 Pass order</h3>
 
-<pre class="diagram">read forms
+<pre class="diagram">read forms                         PROLOG_PARSING .. BODY_PARSED
    |
    v
-PushApply / syntax expansion        (kawa.lang.Translator)
+PushApply                          set PRE_WALKED
    |
    v
-FindTailCalls?  FindSetTransfers?   (only for some options)
+InlineCalls                        (still PRE_WALKED)
+   |  (optional ANormalize when --enable-anf)
+   v
+ChainLambdas                       (still PRE_WALKED)
    |
    v
-InlineCalls / InlineCalls.ArrayAlign
+FindTailCalls                      (still PRE_WALKED)
    |
    v
-Semantics?  (rewrites primitives to canonical forms)
+FindCapturedVars                   set WALKED at the end of this block
    |
    v
-FindCaptured / FindTailCalls        (closure and tail analysis)
+COMPILE_SETUP                      LitTable; allocFields;
+   |                              allocChildMethods; set COMPILE_SETUP
+   v
+generateBytecode                  set COMPILED
    |
    v
-AllocateLexicalSlots                 (frame layout)
-   |
-   v
-ClassNumericalType / TypeCheck       (numeric tower and type checks)
-   |
-   v
-CodeGen                             (per procedure)
-   |
-   v
-class writer                        (gnu.bytecode)
+outputClass                       set CLASS_WRITTEN
 </pre>
 
-<p>The order is not arbitrary.  Capture analysis needs the final lambda
-tree; slot allocation needs capture results; tail-call marking needs the
-call graph before inlining changes it; type checking needs the final
-primitive forms.  A new pass inserted in the wrong place usually appears
-to work on small inputs and fails on nested lambdas.</p>
+<p>The exact sequence is in <code>Compilation.compile</code>.  There is
+no separate <code>AllocateLexicalSlots</code> pass and no separate
+<code>TypeCheck</code> pass in this tree: local slots are assigned lazily
+while a <code>Declaration</code> is compiled (or by
+<code>Scope.addVariable</code>), and type checking/coercion is
+interleaved in <code>InlineCalls</code> and each node's
+<code>compile</code>.  Do not invent a pass because an upstream Kawa
+release had one.</p>
+
+<p>The order is not arbitrary.  Inlining runs before tail-call marking so
+tail positions are marked on the calls that survive inlining; lambda
+chaining follows, and capture analysis needs the final lambda tree.
+<code>COMPILE_SETUP</code> needs the capture results to decide fields;
+type information must be stable before a node chooses an instruction.
+A new pass inserted in the wrong place usually appears to work on small
+inputs and fails on nested lambdas or on a node compiled for a
+<code>Consumer</code> target.</p>
 
 <h3>4.5 Declaration, binding, and storage</h3>
 
 <p><code>Declaration</code> is the compiler's record for a name.  Its flags
-decide code shape:</p>
+decide code shape.  The constants are bit flags, not independent
+booleans; several are aliases or share a bit for historical reasons:</p>
 <ul>
-<li><code>SIMPLE</code> &#8212; can live in a JVM local; no box.</li>
-<li><code>CONSTANT</code> &#8212; value known at compile time; references
-may be replaced by <code>QuoteExp</code>.</li>
-<li><code>CAPTURED</code> &#8212; read/written by an inner procedure; needs
-a field in a heap frame.</li>
-<li><code>FLUID</code> &#8212; dynamically scoped; access goes through a
-thread/context map.</li>
-<li><code>PUBLIC</code>/<code>EXPORTED</code> &#8212; visible outside the
-module; becomes a static or instance field.</li>
-<li><code>PRIVATE</code> &#8212; module-private; still a field if captured.</li>
+<li><code>IS_SIMPLE</code> &#8212; can live in a JVM local; no box.</li>
+<li><code>IS_CONSTANT</code> &#8212; a compile-time constant is known; a
+reference may be replaced by a <code>QuoteExp</code> only when
+<code>hasConstantValue()</code> also agrees.</li>
+<li><code>IS_CAPTURED</code> &#8212; read/written by an inner procedure;
+needs a field in a heap frame.  This constant is an alias of
+<code>IS_IMPORTED</code>: one bit serves both "captured by a closure"
+and "imported from another module", because the two situations are
+mutually exclusive in a single declaration.</li>
+<li><code>IS_FLUID</code> &#8212; dynamically scoped; access goes through
+a thread/context map.</li>
+<li><code>PRIVATE</code> plus <code>EXTERNAL_ACCESS</code> &#8212; module
+visibility.  There is no <code>PUBLIC</code> or <code>EXPORTED</code>
+flag: being exported is recorded by
+<code>EXPORT_SPECIFIED</code>/<code>STATIC_SPECIFIED</code> and the member's
+<code>Access</code> flags, not by one declaration bit.</li>
+<li><code>IS_ALIAS</code>, <code>IS_SYNTAX</code>, <code>IS_DYNAMIC</code>
+&#8212; an alias to another binding, a macro binding, or a name resolved at
+run time.</li>
 </ul>
 
 <p>A <code>Declaration</code> can carry a <code>Type</code> and a
@@ -524,19 +683,20 @@ a boolean.</p>
 <table class="grid">
 <thead><tr><th>Target</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>Target.pushValue(type)</code></td><td>leave a value of the given type on the JVM stack</td></tr>
-<tr><td><code>Target.stackValue(type)</code></td><td>same, but the caller owns the stack slot</td></tr>
-<tr><td><code>Target.ignore</code></td><td>evaluate for side effect only</td></tr>
-<tr><td><code>Target.consumer</code></td><td>hand the value to a <code>Consumer</code> (used for multiple values)</td></tr>
+<tr><td><code>Target.pushValue(Type)</code></td><td>return a <code>StackTarget</code> that leaves a value of the given type on the JVM stack</td></tr>
+<tr><td><code>Target.pushObject</code></td><td>the shared <code>Object</code>-typed stack target</td></tr>
+<tr><td><code>Target.Ignore</code></td><td>evaluate for side effect only; the value is discarded</td></tr>
+<tr><td><code>ConsumerTarget</code></td><td>hand values to a <code>Consumer</code>; used for multiple values</td></tr>
 <tr><td><code>ConditionalTarget</code></td><td>branch to true/false labels; no boolean materialized</td></tr>
+<tr><td><code>CheckedTarget</code></td><td>wrap another target and insert a type check/cast</td></tr>
 </tbody>
 </table>
 
-<p>A node's <code>compile(ctx, target)</code> must either leave exactly one
-value on the stack (for push/stack targets), emit nothing (ignore), or
-branch (conditional).  Violating this produces a <code>VerifyError</code>
-far from the source, which is why every new node needs a small test that
-compiles a call in all three positions.</p>
+<p>The names matter: there is no <code>Target.stackValue</code> method and
+no lowercase <code>Target.ignore</code>; a patch that invents one
+compiles against nothing.  A node's <code>compile(ctx, target)</code> must
+either leave exactly one value on the stack (for push targets), emit
+nothing (ignore), or branch (conditional).</p>
 
 <h3>4.8 Literals and constants</h3>
 
@@ -546,6 +706,70 @@ allocation.  Strings, integers in range, and class constants go to the
 pool; pairs, vectors, and records do not.  A quoted list becomes a static
 field initialized in <code>&lt;clinit&gt;</code>, not a fresh list per
 evaluation.</p>
+
+<h3>4.9 The complete expression-node set</h3>
+
+<p>The table lists every public concrete subclass of
+<code>Expression</code> in <code>gnu.expr</code>, plus the two abstract
+bases (<code>AccessExp</code>, <code>ScopeExp</code>) that the concrete
+nodes extend.  A node that is not here is not an IR node: helper classes
+such as <code>Initializer</code>, <code>LitTable</code> and
+<code>Target</code> operate on nodes but are not nodes themselves.</p>
+
+<table class="grid">
+<thead><tr><th>Node</th><th>Base</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>QuoteExp</code></td><td><code>Expression</code></td><td>constant value plus its <code>Type</code>; may denote a class or procedure constant</td></tr>
+<tr><td><code>ReferenceExp</code></td><td><code>AccessExp</code></td><td>variable reference; resolves to a <code>Declaration</code> or stays dynamic</td></tr>
+<tr><td><code>SetExp</code></td><td><code>AccessExp</code></td><td>assignment or definition; the binding is an <code>AccessExp</code> too</td></tr>
+<tr><td><code>ThisExp</code></td><td><code>ReferenceExp</code></td><td>the implicit <code>this</code> of an instance method or class body</td></tr>
+<tr><td><code>ApplyExp</code></td><td><code>Expression</code></td><td>call; holds function, argument array and result type; may be inlined</td></tr>
+<tr><td><code>IfExp</code></td><td><code>Expression</code></td><td>three-way conditional; branches must agree on type or produce <code>Values</code></td></tr>
+<tr><td><code>BeginExp</code></td><td><code>Expression</code></td><td>sequence; the last expression supplies the value</td></tr>
+<tr><td><code>LetExp</code></td><td><code>ScopeExp</code></td><td>parallel let; initializers are compiled before the new bindings apply</td></tr>
+<tr><td><code>LetExp.Body</code></td><td><code>Expression</code></td><td>the body of a let, kept separate so a pass can rewrite the bindings without copying the body</td></tr>
+<tr><td><code>CatchClause</code></td><td><code>LetExp</code></td><td>one exception handler: binds the condition object and runs a body</td></tr>
+<tr><td><code>FluidLetExp</code></td><td><code>LetExp</code></td><td>dynamic binding with save/restore around the body</td></tr>
+<tr><td><code>LambdaExp</code></td><td><code>ScopeExp</code></td><td>procedure; formals, body, lexical parent, generated class/method</td></tr>
+<tr><td><code>ClassExp</code></td><td><code>LambdaExp</code></td><td><code>define-class</code>/<code>define-simple-class</code>; also the base of an anonymous class</td></tr>
+<tr><td><code>ObjectExp</code></td><td><code>ClassExp</code></td><td>anonymous <code>object</code> literal; a class with a constructor call attached</td></tr>
+<tr><td><code>ModuleExp</code></td><td><code>LambdaExp</code></td><td>a whole source file; owns exports and the static/instance decision</td></tr>
+<tr><td><code>CaseExp</code></td><td><code>Expression</code></td><td>dispatch on constants, optionally with <code>=&gt;</code> clauses</td></tr>
+<tr><td><code>BlockExp</code></td><td><code>Expression</code></td><td>named block that an <code>ExitExp</code> can leave</td></tr>
+<tr><td><code>ExitExp</code></td><td><code>Expression</code></td><td>non-local exit to a named block, with an optional result</td></tr>
+<tr><td><code>SynchronizedExp</code></td><td><code>Expression</code></td><td>monitor enter/exit around a body; exit is protected by a generated finally</td></tr>
+<tr><td><code>TryExp</code></td><td><code>Expression</code></td><td>protected body, catch clauses and an optional finally</td></tr>
+<tr><td><code>ErrorExp</code></td><td><code>Expression</code></td><td>a compile-time error marker; it must stop code generation for its context</td></tr>
+<tr><td><code>LangExp</code></td><td><code>Expression</code></td><td>opaque wrapper for language-specific data that a custom <code>Language</code> compiles itself</td></tr>
+<tr><td><code>AccessExp</code></td><td><code>Expression</code></td><td>abstract base for <code>ReferenceExp</code>/<code>SetExp</code>; holds binding and flags</td></tr>
+<tr><td><code>ScopeExp</code></td><td><code>Expression</code></td><td>abstract base for binding forms; owns the <code>Scope</code> and declarations</td></tr>
+</tbody>
+</table>
+
+<h3>4.10 Visitors and passes</h3>
+
+<p>Most passes are <code>ExpVisitor</code> subclasses, not ad-hoc
+recursive functions.  <code>ExpVisitor&lt;R,D&gt;</code> double-dispatches
+on the node type; <code>ExpExpVisitor&lt;D&gt;</code> fixes the result type
+to <code>Expression</code>, which is what a rewriting pass wants.</p>
+
+<table class="grid">
+<thead><tr><th>Visitor</th><th>State</th><th>Job</th></tr></thead>
+<tbody>
+<tr><td><code>PushApply</code></td><td>sets <code>PRE_WALKED</code> (8)</td><td>move an application out of a <code>let</code>/<code>begin</code>/<code>if</code> operator position so the callee becomes visible; also sets <code>canFinishCondition</code></td></tr>
+<tr><td><code>InlineCalls</code></td><td>inside 8 -&gt; 10</td><td>constant-fold, inline small procedures, select primitive variants, insert coercions and type checks</td></tr>
+<tr><td><code>ANormalize</code></td><td>inside 8 -&gt; 10</td><td>optional administrative normal form (<code>--enable-anf</code>); binds intermediate results to lets</td></tr>
+<tr><td><code>ChainLambdas</code></td><td>inside 8 -&gt; 10</td><td>link <code>firstChild</code>/<code>nextSibling</code>, set <code>outer</code>, name and register classes, report unreachable code</td></tr>
+<tr><td><code>FindTailCalls</code></td><td>inside 8 -&gt; 10</td><td>mark tail positions and read/write/call accesses; decide which lambdas can be inlined or must handle tail calls</td></tr>
+<tr><td><code>FindCapturedVars</code></td><td>last in 8 -&gt; 10; state becomes <code>WALKED</code> (10) after it</td><td>mark <code>IS_CAPTURED</code> declarations and build the closure frame requirements</td></tr>
+<tr><td><code>ResolveNames</code></td><td>varies</td><td>resolve lexical references; used by XQuery-style languages, not by the Scheme path in this tree</td></tr>
+</tbody>
+</table>
+
+<p><code>Compilation.compile</code> is the authority for order.  A pass
+that runs at the wrong state can still produce a class, so the failure
+often appears later as a <code>VerifyError</code> or a wrong value rather
+than as an assertion.</p>
 
 
 <h2 id="reader">5. Reading: gnu.kawa.lispexpr and gnu.text</h2>
@@ -560,7 +784,7 @@ the same reader serves the REPL and the compiler.</p>
 <pre class="diagram">bytes/chars
    |
    v
-gnu.kawa.io.InPort / LineBufferedReader     buffering, line numbers
+gnu.kawa.io.InPort                         buffering, line/column tracking
    |
    v
 gnu.text.Lexer                              token boundaries, source positions
@@ -568,17 +792,26 @@ gnu.text.Lexer                              token boundaries, source positions
    v
 gnu.kawa.lispexpr.LispReader                dispatch on #, ", ', etc.
    |
-   +--> ReadTable / ReaderDispatch          per-character macro table
+   +--> ReadTable / ReadTableEntry           per-character macro table
+   +--> ReaderDispatch                       one kind of table entry
    +--> ReaderQuote / ReaderVector / ...    specialized parsers
    |
    v
 Scheme datum + SourceLocator
 </pre>
 
+<p>There is no <code>LineBufferedReader</code> class in this tree; the
+line/column state lives in <code>InPort</code> itself.  A patch that
+looks for the old class will not find it.</p>
+
 <h3>5.2 Read tables</h3>
 
-<p>A <code>ReadTable</code> maps a character to a <code>ReaderDispatch</code>.
-The default Lisp table handles:</p>
+<p>A <code>ReadTable</code> maps a character to a
+<code>ReadTableEntry</code>.  <code>ReaderDispatch</code> is the entry
+for a character followed by a second dispatch character (the usual
+<code>#</code> family); other entries are <code>ReaderConstituent</code>,
+<code>ReaderMisc</code>, <code>ReaderString</code>, and so on.  The
+default Lisp table handles:</p>
 <ul>
 <li><code>(</code> and <code>)</code> &#8212; list boundaries, with dot
 handling for improper lists.</li>
@@ -641,18 +874,40 @@ method exposed as a procedure, and every primitive uses this protocol.</p>
 <h3>6.1 The call protocol</h3>
 
 <pre class="diagram">caller
-  |  allocates/reuses CallContext
-  |  pushes procedure + args
+  |  CallContext.getInstance(); setupApply(proc, args...)
+  |  ctx.runUntilValue() or result goes to ctx.consumer
   v
-Procedure.apply(CallContext, ArgList)     arity/type dispatch
-  |
-  +--> Procedure0..4 / ProcedureN          fixed-arity fast paths
-  +--> MethodProc                          Java method wrapper
-  +--> GenericProc                         multiple implementations
-  |
+Procedure.applyToConsumerMethod   MethodHandle(Procedure, CallContext)
+  |                              or applyToObjectMethod
+  +--> Procedure0..4 / ProcedureN   arity fast paths
+  +--> MethodProc                  Java method wrapper; match code
+  +--> GenericProc                 several implementations; select one
   v
-result: single value, Values tree, or Consumer
+result: Object, Values tree, or values written to Consumer
 </pre>
+
+<p>The call protocol is MethodHandle-based, not a virtual
+<code>apply(CallContext, ArgList)</code>.  Every <code>Procedure</code>
+holds two handles with the signature
+<code>(Procedure, CallContext) -&gt; Object</code>:</p>
+
+<ul>
+<li><code>applyToConsumerMethod</code> writes its result(s) into
+<code>ctx.consumer</code> and normally returns <code>ctx</code> (or
+<code>null</code> after writing);</li>
+<li><code>applyToObjectMethod</code> returns a single object, a
+<code>Values</code> tree, or <code>ctx</code>.</li>
+</ul>
+
+<p>A constructor supplies whichever implementation the class has; the
+other direction is derived by <code>applyToConsumerDefault</code> or
+<code>applyToObjectDefault</code>.  These two defaults are the bridge
+between the push (consumer) and pull (object) views, and they are the
+reason a procedure can be called from either kind of caller without a
+second implementation.  The convenience methods <code>apply0</code>,
+<code>apply1</code> ... <code>apply4</code>, <code>applyN</code> and
+<code>applyL</code> allocate or borrow a <code>CallContext</code> and
+call <code>runUntilValue</code>; they are not the primitive protocol.</p>
 
 <p><code>CallContext</code> is a cursor over the argument list.  It also
 holds the current <code>Consumer</code> for multiple values and a
@@ -662,28 +917,38 @@ procedure must not retain it after returning.</p>
 <table class="grid">
 <thead><tr><th>Class</th><th>Role</th><th>Invariant</th></tr></thead>
 <tbody>
-<tr><td><code>Procedure</code></td><td>base class; name, arity, apply</td><td><code>apply</code> must not consume args it does not own</td></tr>
-<tr><td><code>Procedure0</code>..<code>Procedure4</code></td><td>fixed arity fast paths</td><td>no allocation for the common case</td></tr>
-<tr><td><code>ProcedureN</code></td><td>variadic path</td><td>rest list is built lazily</td></tr>
-<tr><td><code>MethodProc</code></td><td>one Java method</td><td>argument count and types checked before invoke</td></tr>
-<tr><td><code>GenericProc</code></td><td>dispatch among methods</td><td>most specific applicable method wins</td></tr>
-<tr><td><code>ArgList</code></td><td>argument vector or list</td><td>cursor is single-use unless reset</td></tr>
-<tr><td><code>Symbol</code></td><td>interned name</td><td>identity equality is intentional</td></tr>
-<tr><td><code>Namespace</code></td><td>symbol to location map</td><td>lookup by name; prefix is part of the key</td></tr>
-<tr><td><code>Location</code></td><td>settable cell</td><td><code>get</code>/<code>set</code> may throw</td></tr>
-<tr><td><code>Values</code></td><td>multiple-value tree</td><td>empty, single, or tree; printing has no readable mode</td></tr>
-<tr><td><code>Promise</code></td><td>delayed value</td><td>force is idempotent; interruption is swallowed (see 18.3)</td></tr>
+<tr><td><code>Procedure</code></td><td>base class; name, arity, the two apply handles</td><td>a procedure must not retain the <code>CallContext</code> after returning</td></tr>
+<tr><td><code>Procedure0</code>..<code>Procedure4</code>, <code>Procedure0or1</code>, <code>Procedure1or2</code></td><td>fixed-arity fast paths</td><td>override <code>apply0</code>..<code>apply4</code> and reject other counts; their <code>applyN</code> delegates to the matching fixed method.  They avoid a reflective call, not necessarily all allocation</td></tr>
+<tr><td><code>ProcedureN</code></td><td>variadic path</td><td>reads arguments from the context; a rest list is materialized only when asked</td></tr>
+<tr><td><code>MethodProc</code></td><td>base for procedures backed by Java methods</td><td>arity and keyword matching happen before the method body runs</td></tr>
+<tr><td><code>GenericProc</code></td><td>dispatch among several implementations</td><td>the most specific applicable method wins; ambiguity is reported, not guessed</td></tr>
+<tr><td><code>ArgList</code>, <code>ArgListImpl</code></td><td>argument vector or list adapter</td><td>a builder may be consumed once; do not reuse after the call</td></tr>
+<tr><td><code>Symbol</code></td><td>interned name</td><td>identity equality is intentional inside one namespace</td></tr>
+<tr><td><code>Namespace</code></td><td>symbol to location map</td><td>lookup by name; the prefix is part of the key</td></tr>
+<tr><td><code>Location</code></td><td>settable cell</td><td><code>get</code>/<code>set</code> may throw; read-only subclasses exist</td></tr>
+<tr><td><code>Values</code></td><td>multiple-value tree</td><td>empty, single, or tree; printing has no readable mode (B-10)</td></tr>
+<tr><td><code>Promise</code></td><td>delayed value</td><td>force is idempotent; interruption is swallowed (B-08)</td></tr>
 </tbody>
 </table>
 
 <h3>6.2 Arity and keywords</h3>
 
-<p>Arity is stored as <code>minArgs</code>/<code>maxArgs</code>; a negative
-<code>maxArgs</code> means variadic.  Keyword arguments are represented by
-<code>Keyword</code> objects and a keyword table on the procedure; a call
-with keywords is reordered into positional slots before the body runs.
-A procedure that does not declare keywords rejects them, even if it has a
-rest parameter.</p>
+<p>Arity is packed into one <code>int</code>: the low 12 bits are the
+minimum argument count, the high bits are the maximum
+(<code>minArgs(num) = num &amp; 0xFFF</code>,
+<code>maxArgs(num) = num &gt;&gt; 12</code>).  A negative maximum means
+variadic.  The 12-bit split lets a common arity be emitted with
+<code>sipush</code> without a constant-pool entry.</p>
+
+<p>Keywords are not a table on <code>Procedure</code>.  A
+<code>LambdaExp</code> records its <code>Keyword[]</code>; the call site
+passes keyword/value pairs in the argument vector, and
+<code>CallContext.getSortedKeywords</code> builds a sorted array of
+indices into that vector (the names themselves are not reordered).  A
+procedure searches the index array in lexicographic order with
+<code>nextKeyword</code>.  A procedure that does not declare keywords
+rejects them even if it has a rest parameter, because the generated
+argument prologue validates the keyword set before the body runs.</p>
 
 <h3>6.3 Environments</h3>
 
@@ -695,12 +960,21 @@ and by name.  Mixing the two is a common source of confusion when patching
 
 <h3>6.4 Tail calls and CallContext reuse</h3>
 
-<p>Without <code>--full-tailcalls</code>, a Scheme tail call still uses the
-Java stack; the compiler marks tail positions but emits an ordinary
-invoke.  With the option, a tail call returns a <code>TailCall</code>
-context to a trampoline.  The mapping layer only provides the context;
-the loop lives in the caller/compiler-generated entry.  Do not assume
-<code>Procedure.apply</code> is always non-recursive.</p>
+<p>Without <code>--full-tailcalls</code>, a Scheme tail call still uses
+the Java stack; the compiler marks the position but emits an ordinary
+invoke.  With <code>--full-tailcalls</code>, the generated method body
+becomes a loop: a tail call stores its arguments back into the method's
+locals and jumps to the method's start label
+(<code>CodeAttr.emitTailCall</code>).  There is no <code>TailCall</code>
+object and no separate trampoline class; the "trampoline" is the method's
+own <code>goto</code>.</p>
+
+<p><code>CallContext</code> is pooled per thread
+(<code>CallContext.getInstance()</code>) and must be released
+(<code>cleanupFromContext</code>) before reuse.  A procedure must not
+retain it after returning; a tail call implemented by jumping does not
+need a fresh context, which is why the option is cheap for self-recursion
+and expensive for mutual recursion across classes.</p>
 
 
 <h2 id="lists">7. gnu.lists: sequences and storage</h2>
@@ -712,13 +986,25 @@ work across all of them.</p>
 
 <h3>7.1 The sequence protocol</h3>
 
-<pre class="diagram">Sequence
+<pre class="diagram">Sequence (interface, also java.util.List)
   +-- LList ----------- Pair, Empty, LSet, ...        linked cells
-  +-- SimpleVector ---- FVector, PrimVector, ...     indexed storage
-  +-- CharSequence ---- CharBuffer, SubCharSequence  characters
-  +-- Array ----------- Java arrays                  reflective access
-  +-- ...              ranges, streams, views
+  +-- AbstractSequence
+  |     +-- SimpleVector -- FVector, GVector, ...    indexed object storage
+  |     +-- AVector ------- primitive vectors         int/long/byte/...
+  |     +-- Array --------- GeneralArray, ...         Java arrays and N-dim arrays
+  |     +-- SubSequence --- views                     offset + length
+  +-- CharSeq / FString / CharVector / IString        characters
+  +-- Range / SortedIntegerSet                        integer ranges
 </pre>
+
+<p>There is no <code>PrimVector</code> class at run time: it is
+<code>gnu/lists/PrimVector.template</code>, expanded by the build into
+<code>S8Vector</code>, <code>U8Vector</code>, <code>S16Vector</code>,
+<code>U16Vector</code>, <code>S32Vector</code>, <code>U32Vector</code>,
+<code>F32Vector</code>, <code>F64Vector</code> and the corresponding
+simple-vector classes.  <code>AVector</code> is the abstract primitive
+vector base.  A patch that names <code>PrimVector</code> as a Java class
+will not compile.</p>
 
 <p>The protocol is intentionally narrow: <code>size</code>,
 <code>get</code>, <code>set</code>, <code>isEmpty</code>, and iteration.
@@ -746,28 +1032,37 @@ manual because library code sometimes assumes fresh lists.</p>
 <thead><tr><th>Class</th><th>Element type</th><th>Notes</th></tr></thead>
 <tbody>
 <tr><td><code>FVector</code></td><td><code>Object</code></td><td>general vector; grows by reallocation</td></tr>
-<tr><td><code>PrimVector</code></td><td>primitive</td><td>specialized subclasses for int, long, double, etc.</td></tr>
-<tr><td><code>CharBuffer</code></td><td><code>char</code></td><td>also a <code>CharSequence</code>; used by strings and ports</td></tr>
-<tr><td><code>S8Vector</code>, <code>U8Vector</code>, ...</td><td>byte</td><td>bytevector support</td></tr>
-<tr><td><code>Arrays</code></td><td>Java array</td><td>reflective get/set; no copy on subrange unless asked</td></tr>
+<tr><td><code>GVector</code>, <code>SimpleVector</code></td><td><code>Object</code></td><td>generic/indexed base classes; <code>GVector</code> adds a type parameter</td></tr>
+<tr><td><code>AVector</code> and the <code>*Vector</code> family</td><td>primitive</td><td>generated from <code>PrimVector.template</code> by <code>generate-simplevector-files</code></td></tr>
+<tr><td><code>CharVector</code>, <code>FString</code>, <code>CharBuffer</code></td><td><code>char</code></td><td>character storage; <code>CharBuffer</code> is an <code>FString</code> used by ports</td></tr>
+<tr><td><code>S8Vector</code>, <code>U8Vector</code>, ...</td><td>byte</td><td>bytevector support; <code>U8Vector</code> is the R7RS bytevector</td></tr>
+<tr><td><code>Arrays</code>, <code>Array</code>, <code>GeneralArray</code></td><td>Java array</td><td>reflective get/set; <code>Arrays</code> is the static helper class</td></tr>
 </tbody>
 </table>
 
 <h3>7.4 Consumers and builders</h3>
 
-<p><code>Consumer</code> is a push-based sink: <code>write</code>,
-<code>writeInt</code>, <code>writeObject</code>, <code>endData</code>.
-A <code>Consumer</code> can build a list, fill an array, count elements, or
+<p><code>Consumer</code> is a push-based sink: <code>writeObject</code>,
+<code>writeInt</code>, <code>write</code>, and the optional document
+structure methods <code>startDocument</code>/<code>endDocument</code>,
+<code>startElement</code>/<code>endElement</code>, and
+<code>startAttribute</code>/<code>endAttribute</code>.  A
+<code>Consumer</code> can build a list, fill an array, count elements, or
 discard.  This is how <code>values</code> and multiple-value returns avoid
-allocating a tree when the caller only wants the first value.  A consumer
-must be closed exactly once; double <code>endData</code> is a bug.</p>
+allocating a tree when the caller only wants the first value.  There is no
+<code>endData</code> method: a consumer is closed by the structure method
+that matches what was opened, and a writer that opens nothing does not
+close anything.  <code>ignoring()</code> is a hint that the rest of the
+current element can be skipped.</p>
 
 <h3>7.5 Ranges and views</h3>
 
 <p><code>SubSequence</code>, <code>SubVector</code>, and range objects are
-views, not copies.  A view keeps the base alive; this is visible in memory
-profiles.  A patch that "copies to be safe" changes complexity and can
-break identity assumptions in <code>equal?</code> tests.</p>
+views, not copies.  For strings, <code>IString.SubString</code> is the
+view type; there is no <code>SubCharSequence</code> class.  A view keeps
+the base alive; this is visible in memory profiles.  A patch that "copies
+to be safe" changes complexity and can break identity assumptions in
+<code>equal?</code> tests.</p>
 
 
 <h2 id="math">8. gnu.math: the numeric tower</h2>
@@ -776,16 +1071,26 @@ break identity assumptions in <code>equal?</code> tests.</p>
 implemented as a set of classes that answer "what am I" and "what can I
 become", not as a single tagged union.</p>
 
-<pre class="diagram">Numeric
+<pre class="diagram">Numeric (abstract)
   +-- IntNum        exact integer, arbitrary precision (MPN)
   +-- RatNum        exact ratio, normalized sign and gcd
-  +-- RealNum
-  |     +-- DFloNum  double
-  |     +-- FloNum?  single (where present)
+  +-- RealNum       abstract real
+  |     +-- DFloNum  double (the only inexact real class in this tree)
   +-- Complex       rectangular, real + imag
-  +-- Quantity      unit + dimension (angle, length, ...)
-  +-- Unit          dimensional base
+  |     +-- DComplex  double-backed complex
+  +-- Quaternion    four-part number
+  |     +-- DQuaternion
+  +-- Quantity      number + Unit (dimensioned)
+  |     +-- DQuantity, CQuantity
+  +-- Unit          dimensional base: BaseUnit, NamedUnit, MulUnit
+  +-- DateTime, Duration, IntFraction, UByte/UInt/UShort/ULong
 </pre>
+
+<p>There is no <code>FloNum</code> class.  Inexact reals are
+<code>DFloNum</code> (a <code>double</code> plus an optional
+<code>IntNum</code> for exact conversion); <code>CComplex</code> and
+<code>DComplex</code> are complex variants, and <code>CQuantity</code>/
+<code>DQuantity</code> the corresponding quantities.</p>
 
 <h3>8.1 Exactness and representation</h3>
 
@@ -796,15 +1101,28 @@ one).  Operations promote along the tower: exact + exact stays exact where
 possible; any inexact operand forces an inexact result.  This is why
 <code>(+ 1/3 0.5)</code> is a double, not a rational.</p>
 
+<p><b>Exact complex conversion is an open defect (B-25).</b>
+<code>Complex.toInexact()</code> returns <code>this</code> when
+<code>isExact()</code> is true; it never constructs an inexact
+<code>DComplex</code>.  Thus <code>(exact-&gt;inexact 1+2i)</code> returns
+the exact value and <code>(inexact? ...)</code> stays false.  Build
+<code>(gnu.math.DComplex ...)</code> explicitly if an inexact complex is
+required.  The rest of the tower's <code>toInexact</code> path is fine:
+<code>IntNum</code>/<code>RatNum</code> convert through
+<code>Arithmetic.toInexact</code>.</p>
+
 <h3>8.2 Arithmetic dispatch</h3>
 
-<p><code>Numeric</code> declares the generic operations:
-<code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>,
-<code>compare</code>, <code>equals</code>, <code>hashCode</code>,
-<code>isExact</code>, <code>isZero</code>, <code>sign</code>.
-Each subclass implements the subset it can do exactly; the rest promote.
-A patch that adds a numeric type must implement all of them or inherit a
-promotion that loses precision.</p>
+<p><code>Numeric</code> declares <code>add(Object,int)</code> (the
+<code>int</code> is +1 for add and -1 for subtract), <code>mul</code>,
+<code>div</code>, <code>abs</code>, <code>neg</code>,
+<code>isExact</code>, <code>isZero</code>, <code>toString(int radix)</code>,
+and concrete <code>compare</code>/<code>equals</code>.  It does not
+declare <code>sign</code> or <code>hashCode</code>; <code>hashCode</code>
+is the identity hash inherited from <code>Object</code> (B-07), and
+sign tests are written as <code>compare</code> results or
+<code>isNegative</code>/<code>isPositive</code> helpers where a
+subclass provides them.</p>
 
 <table class="grid">
 <thead><tr><th>Operation</th><th>Exact path</th><th>Inexact path</th></tr></thead>
@@ -856,33 +1174,52 @@ a path names a resource; a diagnostic explains a source problem.</p>
 <table class="grid">
 <thead><tr><th>Class</th><th>Direction</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td><code>InPort</code></td><td>input</td><td>character stream; line/column tracking; pushback</td></tr>
+<tr><td><code>InPort</code></td><td>input</td><td>character stream; line/column tracking; pushback and mark/reset live here, not in a separate line-buffered class</td></tr>
 <tr><td><code>OutPort</code></td><td>output</td><td>character stream; buffered; flush/close</td></tr>
 <tr><td><code>BinaryInPort</code>, <code>BinaryOutPort</code></td><td>bytes</td><td>no character decoding; used by bytevector I/O</td></tr>
-<tr><td><code>TtyInPort</code></td><td>input</td><td>terminal; prompt and history hooks</td></tr>
-<tr><td><code>BufferedReader</code>/<code>LineBufferedReader</code></td><td>input</td><td>line-oriented buffering above a port</td></tr>
-<tr><td><code>NullPort</code></td><td>both</td><td>discards; useful for tests</td></tr>
+<tr><td><code>TtyInPort</code></td><td>input</td><td>terminal; prompt and interaction hooks</td></tr>
+<tr><td><code>CharArrayInPort</code>, <code>CharArrayOutPort</code></td><td>in-memory characters</td><td>the REPL compiles a form from one; mark/reset across a gap is B-12</td></tr>
+<tr><td><code>NullReader</code></td><td>input</td><td>a <code>java.io.Reader</code> that returns end-of-file; there is no <code>NullPort</code> class</td></tr>
+<tr><td><code>QueueReader</code></td><td>input</td><td>blocking queue adapter; interrupt policy is B-09</td></tr>
+<tr><td><code>PrettyWriter</code>, <code>LogWriter</code></td><td>output</td><td>line-breaking writer and diagnostic wrapper</td></tr>
 </tbody>
 </table>
 
 <p>A port is not thread-safe unless stated.  The REPL uses one thread;
 a server must create a port per connection.  Closing a port twice is
 allowed; reading after close is an error.  <code>TtyInPort</code> adds
-terminal-specific behavior (prompt, echo) and must not be used for files.</p>
+terminal-specific behavior (prompt) and must not be used for files.</p>
 
 <h3>9.2 Paths</h3>
 
-<p><code>Path</code> is an abstract resource name.  <code>FilePath</code>
-is a filesystem path; <code>URIPath</code> is a URI; <code>ResourcePath</code>
-is a classpath resource.  Resolution is layered: a relative path resolves
-against the current directory, then against the classpath, then against
-<code>kawa.import.path</code>.  The order matters for reproducibility; a
-file next to the source should win over an installed library.</p>
+<p><code>Path</code> is an abstract resource name.  The concrete set is
+small and closed:</p>
+
+<table class="grid">
+<thead><tr><th>Class</th><th>Meaning</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>FilePath</code></td><td>a filesystem path</td><td>resolution of a relative name uses <code>Path.userDirPath</code>; <code>file:</code> URIs are validated by <code>fileFromUri</code> (B-14)</td></tr>
+<tr><td><code>URIPath</code></td><td>a URI with scheme and path</td><td>non-file schemes open through a <code>URLStreamHandler</code> when one is registered</td></tr>
+<tr><td><code>URLPath</code></td><td>a <code>java.net.URL</code></td><td>a <code>URIPath</code> backed by a URL</td></tr>
+<tr><td><code>URIStringPath</code></td><td>a URI with an opaque scheme-specific part</td><td>package-private subclass for <code>scheme:rest</code></td></tr>
+</tbody>
+</table>
+
+<p><code>Path.valueOf(Object)</code> accepts a <code>Path</code>,
+<code>File</code>, <code>URI</code>, <code>URL</code>, or
+<code>String</code>; a string is classified by its scheme.  It does not
+search the classpath and does not consult <code>kawa.import.path</code>:
+that property belongs to <code>kawa.standard.Include</code> (used by
+<code>require</code>/<code>include</code>), not to <code>Path</code>.
+There is no <code>ResourcePath</code> class; classpath resources are
+handled by <code>gnu.text.ResourceStreamHandler</code> and the module
+loader, not by a <code>Path</code> subtype.</p>
 
 <p>Two known path defects are recorded in 18.3: a non-hierarchical URI
-such as <code>file:foo</code> can throw <code>IllegalArgumentException</code>
-inside <code>FilePath.valueOf</code>, and the default user directory
-depends on a system property that may be absent in a sandbox.</p>
+such as <code>file:foo</code> is rejected inside
+<code>FilePath.valueOf</code> with a named runtime exception, and the
+default user directory depends on the <code>user.dir</code> property
+(B-01).</p>
 
 <h3>9.3 Diagnostics</h3>
 
@@ -893,13 +1230,14 @@ carries one.  The REPL prints them; a batch compiler counts them and exits
 non-zero.</p>
 
 <pre class="diagram">reader/compiler
-   |  new SourceError(port, line, column, severity, message)
+   |  new SourceError(InPort, severity, message)
+   |  or new SourceError(severity, filename, line, column, message)
    v
 SourceMessages  (list, counts, sorting by position)
    |
    +--> REPL: print to stderr, continue
    +--> batch: print, abort after N errors
-   +--> API: caller inspects getErrors()
+   +--> API: caller inspects seenErrors()/getErrors()
 </pre>
 
 <p>Severity is advisory.  A warning does not stop compilation; an error
@@ -918,23 +1256,41 @@ None of it is syntax; all of it is callable from Scheme.</p>
 <h3>10.1 gnu.kawa.functions</h3>
 
 <p>Primitives are classes, not static methods, so they can be passed as
-values and carry arity.  Important families:</p>
+values and carry arity.  The families that actually exist:</p>
 <ul>
-<li><b>Arithmetic</b>: <code>AddOp</code>, <code>SubtractOp</code>,
-<code>MultiplyOp</code>, <code>DivideOp</code>, <code>NumberCompare</code>,
-<code>Expt</code>, <code>Floor</code>, <code>Ceiling</code>,
-<code>Truncate</code>, <code>Round</code>.</li>
-<li><b>Lists/arrays</b>: <code>Append</code>, <code>ArrayRef</code>,
-<code>ArraySet</code>, <code>ArrayLength</code>, <code>MakeVector</code>.</li>
-<li><b>Control</b>: <code>Apply</code>, <code>CallCC</code>,
-<code>Values</code>, <code>Force</code>.</li>
-<li><b>Output</b>: <code>Display</code>, <code>Write</code>,
-<code>WriteChar</code>, <code>Newline</code>.</li>
-<li><b>Conversion</b>: <code>Convert</code>, <code>IsEq</code>,
-<code>IsEqual</code>, <code>IsEqv</code>.</li>
-<li><b>Formatting</b>: <code>Format</code>, <code>ParseFormat</code>,
-<code>FormatToOut</code>.</li>
+<li><b>Arithmetic</b>: <code>AddOp</code> (implements both <code>+</code>
+and <code>-</code> through its <code>plusOrMinus</code> field; the
+<code>MINUS</code> instance has -1), <code>MultiplyOp</code>,
+<code>DivideOp</code>, <code>Expt</code>, <code>NumberCompare</code>,
+<code>NumberPredicate</code>, <code>BitwiseOp</code>, and the static
+helpers <code>Arithmetic</code> and <code>CompileArith</code>.  There is
+no <code>SubtractOp</code> class; <code>floor</code>, <code>ceiling</code>,
+<code>truncate</code> and <code>round</code> are Scheme definitions in
+<code>kawa/lib/numbers.scm</code>, not Java classes.</li>
+<li><b>Lists and arrays</b>: <code>MakeList</code>, <code>Arrays</code>,
+<code>ArrayRef</code>, <code>ArraySet</code>, <code>ArrayPrint</code>,
+<code>AppendValues</code>, <code>Setter</code>.</li>
+<li><b>Control</b>: <code>Apply</code>, <code>ApplyToArgs</code>,
+<code>CallCC</code>, <code>ValuesMap</code>, <code>MakePromise</code>,
+<code>Curry1</code>.</li>
+<li><b>Output</b>: <code>DisplayFormat</code>, <code>Format</code>,
+<code>ParseFormat</code>, <code>LispFormat</code>,
+<code>IntegerFormat</code>, <code>ObjectFormat</code>,
+<code>ArrayPrint</code>.</li>
+<li><b>Conversion and identity</b>: <code>Convert</code>,
+<code>IsEq</code>, <code>IsEqv</code>, <code>IsEqual</code>,
+<code>Not</code>, <code>Unify</code>.</li>
+<li><b>Java glue</b>: <code>CompileMisc</code>,
+<code>CompileNamedPart</code>, <code>CompileProcess</code>,
+<code>GetNamedPart</code>, <code>NamedPart</code>,
+<code>SetNamedPart</code>.</li>
 </ul>
+
+<p>There is no <code>Force</code>, <code>Floor</code>, <code>Ceiling</code>,
+<code>Truncate</code>, <code>Round</code>, or <code>Values</code> class in
+this package; <code>Values</code> lives in <code>gnu.mapping</code>, and
+forces go through <code>MakePromise</code> and the Scheme
+<code>force</code>.</p>
 
 <p>Each class extends <code>Procedure</code> or <code>MethodProc</code>
 and declares arity.  A primitive that allocates should reuse a
@@ -950,15 +1306,23 @@ arguments, and invokes.</p>
 <table class="grid">
 <thead><tr><th>Class</th><th>Function</th></tr></thead>
 <tbody>
-<tr><td><code>Invoke</code></td><td>static or instance method call by name</td></tr>
-<tr><td><code>SlotGet</code>, <code>SlotSet</code></td><td>field access</td></tr>
-<tr><td><code>ClassMethods</code></td><td>method set of a class</td></tr>
+<tr><td><code>Invoke</code></td><td>static or instance method call by name; overload selection</td></tr>
+<tr><td><code>SlotGet</code>, <code>SlotSet</code></td><td>instance field access</td></tr>
+<tr><td><code>StaticGet</code>, <code>StaticSet</code></td><td>static field access</td></tr>
+<tr><td><code>ClassMethods</code></td><td>the method set of a class</td></tr>
 <tr><td><code>InstanceOf</code></td><td><code>instance?</code></td></tr>
-<tr><td><code>TypeProxy</code></td><td>a first-class type</td></tr>
-<tr><td><code>FieldLocation</code></td><td>settable field as a location</td></tr>
-<tr><td><code>CompileMisc</code> (in gnu.kawa.reflect? see class index)</td><td>compile-time reflection helpers</td></tr>
+<tr><td><code>TypeSwitch</code></td><td>dispatch on a runtime type</td></tr>
+<tr><td><code>ArrayGet</code>, <code>ArraySet</code>, <code>ArrayLength</code>, <code>ArrayNew</code>, <code>ArrayMake</code></td><td>reflective array operations</td></tr>
+<tr><td><code>FieldLocation</code>, <code>StaticFieldLocation</code>, <code>ClassMemberLocation</code></td><td>settable field/procedure locations</td></tr>
+<tr><td><code>LazyType</code>, <code>SingletonType</code>, <code>MappedArrayType</code>, <code>MultValuesType</code>, <code>OccurrenceType</code></td><td>type objects for the compiler and reflection</td></tr>
+<tr><td><code>CompileInvoke</code>, <code>CompileReflect</code>, <code>CompileArrays</code>, <code>CompileBuildObject</code></td><td>compile-time expansion of reflection calls; these live in <code>gnu.kawa.reflect</code>, not in <code>gnu.kawa.functions</code></td></tr>
 </tbody>
 </table>
+
+<p>There is no <code>TypeProxy</code> class in this tree, and
+<code>CompileMisc</code> is in <code>gnu.kawa.functions</code>.  The
+compile-time helpers are the ones that actually rewrite an
+<code>ApplyExp</code>; the runtime classes only execute the call.</p>
 
 <p>Overload selection is by arity first, then by assignability, then by
 the most specific type.  A call that is ambiguous is a compile-time error
@@ -968,13 +1332,24 @@ is accepted only where a reference type is expected.</p>
 
 <h3>10.3 gnu.kawa.format</h3>
 
-<p><code>AbstractFormat</code> is a composable formatter.  A format is a
-tree: literals, integer/real/character directives, and compound
-sequences.  <code>Format</code> parses a format string once and caches the
-tree; <code>FormatToOut</code> applies it.  This is deliberately not
-<code>printf</code>: the directive language is Scheme's, and the
-formatter is used by <code>format</code>, <code>printf</code>, and
-diagnostics.</p>
+<p><code>gnu.kawa.format.AbstractFormat</code> is a composable format
+object.  The concrete nodes are <code>LiteralFormat</code>,
+<code>PadFormat</code>, <code>CaseConvertFormat</code>,
+<code>CompoundFormat</code>, <code>DelimitSubstitutionFormat</code>,
+<code>RomanIntegerFormat</code>, <code>EnglishIntegerFormat</code>,
+<code>ReportFormat</code> and <code>Printable</code>.  A
+<code>CompoundFormat</code> is a sequence of nodes; a
+<code>DelimitSubstitutionFormat</code> handles the argument-consuming
+directives.</p>
+
+<p><code>gnu.kawa.functions.Format</code> is the Scheme procedure that
+parses a control string into that tree at run time;
+<code>ParseFormat</code> exposes the parser, and <code>LispFormat</code>,
+<code>IntegerFormat</code> and <code>DisplayFormat</code> are the
+higher-level procedures.  There is no <code>FormatToOut</code> class.  The
+formatter is not <code>printf</code>: the directive language is the Lisp
+<code>format</code> language, and the same tree is used by
+<code>format</code>, diagnostics and <code>~?</code> recursion.</p>
 
 <h3>10.4 gnu.kawa.util</h3>
 
@@ -987,12 +1362,16 @@ implementation details, but a build patch may need them.</p>
 
 <h3>10.5 gnu.kawa.ant</h3>
 
-<p>Three Ant tasks: <code>Kawac</code> compiles Scheme to classes,
-<code>XCopy</code> copies with filtering, and the preprocessor driver
-runs <code>PreProcess</code> over a source tree.  They are thin wrappers;
-the real work is in the compiler and <code>PreProcess</code>.  A build
-failure that mentions a task class usually means the task's classpath is
-missing <code>kawa.jar</code>, not a compiler bug.</p>
+<p><code>build.xml</code> registers two Ant tasks: <code>kawac</code>
+(<code>gnu.kawa.ant.Kawac</code>) compiles Scheme to classes, and
+<code>xcopy</code> (<code>gnu.kawa.ant.XCopy</code>) copies with
+filtering.  The package also contains <code>Kawa</code> (a
+<code>MatchingTask</code> wrapper that is not registered in this build)
+and <code>LineCommenterSet</code>/<code>LineStripperSet</code> filter
+sets.  They are thin wrappers; the real work is in the compiler and
+<code>PreProcess</code>.  A build failure that mentions a task class
+usually means the task's classpath is missing <code>kawa.jar</code>, not
+a compiler bug.</p>
 
 
 <h2 id="kawa-lang">11. kawa.lang and kawa.standard: Scheme on top</h2>
@@ -1112,9 +1491,9 @@ place where options, the interaction environment, and the compiler meet.</p>
 <table class="grid">
 <thead><tr><th>Class</th><th>Role</th><th>Internal notes</th></tr></thead>
 <tbody>
-<tr><td><code>kawa.repl</code></td><td><code>main</code>, option parsing, batch entry</td><td>selects a <code>Language</code>, creates a <code>SourceType</code>, compiles a file or evaluates <code>-e</code>; <code>--main</code> emits a Java <code>main</code>; <code>printOptions</code> is the text that still mentions dead GUI options (B-06)</td></tr>
+<tr><td><code>kawa.repl</code></td><td><code>main</code>, option parsing, batch entry</td><td>selects a <code>Language</code>, creates a <code>SourceType</code>, compiles a file or evaluates <code>-e</code>; <code>--main</code> emits a Java <code>main</code>; <code>printOptions</code> no longer advertises the removed GUI options (B-06); the <code>--server</code> branch owns the <code>ServerSocket</code> and calls <code>TelnetRepl.serve</code> per client</td></tr>
 <tr><td><code>kawa.Shell</code></td><td>interactive read-eval-print loop</td><td>owns the interaction <code>Environment</code>; reads a form, compiles it to a temporary class, loads and invokes it; catches errors per form; prompt and history are terminal concerns, not compiler concerns</td></tr>
-<tr><td><code>kawa.Telnet</code></td><td>TCP server entry</td><td>binds a <code>ServerSocket</code>, accepts a connection, and hands it to <code>TelnetRepl</code>; port parsing is unguarded (B-13); no authentication and no TLS</td></tr>
+<tr><td><code>kawa.Telnet</code></td><td>telnet protocol endpoint</td><td>implements the option negotiation in both directions: its <code>main</code> is a telnet <i>client</i> for <code>HOST [PORT]</code>, while <code>TelnetRepl</code> constructs it with <code>server=true</code> for an accepted socket.  Port validation lives in <code>main</code> (B-13); no authentication and no TLS</td></tr>
 <tr><td><code>kawa.TelnetRepl</code></td><td>per-connection REPL</td><td>wraps the socket in <code>TelnetInputStream</code>/<code>TelnetOutputStream</code> and runs a <code>Shell</code>; a client disconnect ends the loop</td></tr>
 <tr><td><code>kawa.TelnetInputStream</code>, <code>TelnetOutputStream</code></td><td>telnet framing</td><td>line-oriented byte streams; do not treat them as a general binary protocol</td></tr>
 <tr><td><code>kawa.SourceType</code></td><td>source-language tag</td><td>maps a name such as <code>scheme</code> to a language and file extension; a missing name is a user error</td></tr>
@@ -1182,8 +1561,8 @@ it.  Each flow below names the objects you would see in a debugger.</p>
 <h3>13.1 Read one datum</h3>
 
 <ol>
-<li><code>InPort</code> supplies characters; <code>LineBufferedReader</code>
-tracks line boundaries.</li>
+<li><code>InPort</code> supplies characters and tracks line/column state;
+there is no separate <code>LineBufferedReader</code> in this tree.</li>
 <li><code>Lexer</code> skips whitespace and comments, then recognizes a
 token boundary.</li>
 <li><code>LispReader</code> dispatches on the first character to a
@@ -1208,7 +1587,8 @@ translates again).</li>
 allocation, type checks.</li>
 <li><code>CodeGen</code> emits bytecode through <code>Target</code> and
 <code>CodeAttr</code>.</li>
-<li>The class writer serializes the enclosing class.</li>
+<li>The class writer translates the enclosing class into a class file
+through ASM (chapter 20).</li>
 </ol>
 
 <h3>13.3 Compile a lambda</h3>
@@ -1217,8 +1597,11 @@ allocation, type checks.</li>
 <li>The syntax class builds a <code>LambdaExp</code>, binds formals as
 <code>Declaration</code> objects in a new scope.</li>
 <li><code>FindCaptured</code> marks declarations read by inner lambdas.</li>
-<li><code>AllocateLexicalSlots</code> gives each captured declaration a
-field in the enclosing frame; non-captured ones get JVM locals.</li>
+<li><code>FindCapturedVars</code> marks the declarations read by inner
+lambdas; <code>COMPILE_SETUP</code>'s <code>allocFields</code> gives each
+captured declaration a field in the enclosing heap frame, and
+non-captured declarations get JVM locals lazily in
+<code>Declaration.compile</code>.</li>
 <li>The lambda becomes a class with a constructor taking the frame; its
 <code>apply</code> method runs the body.</li>
 <li>A directly called lambda may be inlined or emitted as a private
@@ -1230,14 +1613,18 @@ change.</li>
 
 <ol>
 <li>The caller evaluates the operator and operands, then builds an
-<code>ArgList</code>.</li>
-<li><code>Procedure.apply</code> checks arity, then dispatches to a
-fixed-arity path or a variadic path.</li>
+<code>ArgList</code> or a <code>CallContext</code>.</li>
+<li><code>CallContext.setupApply</code> selects the procedure and
+<code>runUntilValue</code> invokes one of its two MethodHandles;
+arity is checked by the selected handle or by
+<code>Procedure.checkArgCount</code> before the body runs.</li>
 <li>A primitive executes Java code and returns a value or a
 <code>Values</code> tree.</li>
 <li>A closure casts the frame, binds arguments, and runs its body.</li>
-<li>A tail call either uses the Java stack or returns a
-<code>TailCall</code> to the trampoline, depending on the option.</li>
+<li>A tail call either uses the Java stack or, under
+<code>--full-tailcalls</code>, stores its arguments back into the method
+locals and jumps to the method start; there is no <code>TailCall</code>
+object in this tree.</li>
 </ol>
 
 <h3>13.5 Compile a module</h3>
@@ -1264,8 +1651,10 @@ class, loads it, and invokes its entry point.</li>
 sees them.</li>
 <li>An error is caught, printed with its source position, and the
 REPL continues.</li>
-<li><code>--no-interactive</code> or a script path bypasses the loop and
-runs the file once.</li>
+<li>A script path or <code>-f</code> runs the file once; there is no
+<code>--no-interactive</code> option in this tree.  A non-tty stdin
+without a script still falls back to the console check, and the fallback
+reports that no GUI console exists (B-20).</li>
 </ol>
 
 <h3>13.7 Import a library</h3>
@@ -1317,21 +1706,89 @@ class: foo.bar
 
 <h3>14.2 Name mangling</h3>
 
-<p>Scheme names can contain characters that are illegal in Java
-identifiers.  The mangler maps:</p>
-<ul>
-<li><code>-</code> to <code>_</code> (or a Unicode escape in some paths);</li>
-<li><code>?</code> to <code>_p</code>, <code>!</code> to <code>_e</code>,
-<code>*</code> to <code>_star</code>, <code>+</code> to <code>_plus</code>,
-<code>/</code> to <code>_slash</code>;</li>
-<li>a leading digit to a prefixed underscore;</li>
-<li>a Java keyword to a suffixed underscore.</li>
-</ul>
+<p>There are two manglers in this tree, and they do not agree.
+<code>Mangling.USE_SYMBOLIC</code> is <code>true</code>; fields,
+classes and local variables go through
+<code>mangleSymbolic</code>, while methods deliberately do not
+(<code>Mangling.mangleMethod</code> comments "Don't use symbolic
+mangling").  The first table is <code>Language.mangleName</code>, the
+method/identifier mangler; the second is the symbolic mangler used for
+fields and class names.</p>
 
-<p>The mapping is not injective in all cases; two Scheme names can collide
-after mangling.  The compiler detects the collision at module level and
-reports it.  A collision between a definition and a generated lambda name
-is avoided by a numeric suffix, not by a different scheme.</p>
+<p><code>Language.mangleName</code> (reversible when
+<code>kind &gt;= 0</code>, non-reversible when <code>kind &lt; 0</code>):</p>
+
+<table class="grid">
+<thead><tr><th>Input</th><th>Output (reversible)</th><th>Output (non-reversible)</th></tr></thead>
+<tbody>
+<tr><td><code>+</code></td><td><code>$Pl</code></td><td><code>$Pl</code></td></tr>
+<tr><td><code>-</code></td><td><code>$Mn</code></td><td><code>-&gt;</code> becomes <code>$To$</code>; between letters it is dropped and the next letter is capitalized; otherwise <code>$Mn</code></td></tr>
+<tr><td><code>*</code></td><td><code>$St</code></td><td><code>$St</code></td></tr>
+<tr><td><code>/</code></td><td><code>$Sl</code></td><td><code>$Sl</code></td></tr>
+<tr><td><code>=</code>, <code>&lt;</code>, <code>&gt;</code></td><td><code>$Eq</code>, <code>$Ls</code>, <code>$Gr</code></td><td>same</td></tr>
+<tr><td><code>@</code>, <code>~</code>, <code>%</code>, <code>.</code>, <code>,</code></td><td><code>$At</code>, <code>$Tl</code>, <code>$Pc</code>, <code>$Dt</code>, <code>$Cm</code></td><td>same</td></tr>
+<tr><td><code>(</code> <code>)</code> <code>[</code> <code>]</code> <code>{</code> <code>}</code></td><td><code>$LP</code> <code>$RP</code> <code>$LB</code> <code>$RB</code> <code>$LC</code> <code>$RC</code></td><td>same</td></tr>
+<tr><td><code>'</code>, <code>"</code>, <code>&amp;</code>, <code>#</code>, <code>:</code>, <code>;</code>, <code>^</code>, <code>|</code></td><td><code>$Sq</code>, <code>$Dq</code>, <code>$Am</code>, <code>$Nm</code>, <code>$Cl</code>, <code>$SC</code>, <code>$Up</code>, <code>$VB</code></td><td>same</td></tr>
+<tr><td><code>!</code></td><td><code>$Ex</code></td><td><code>$Ex</code></td></tr>
+<tr><td><code>?</code></td><td><code>$Qu</code></td><td><code>$Qu</code>, except a trailing <code>?</code> on a name whose first character is lowercase becomes <code>is</code> + capitalized name (a predicate name); e.g. <code>pair?</code> becomes <code>isPair</code></td></tr>
+<tr><td>leading digit</td><td><code>$N</code> + digit</td><td>same</td></tr>
+<tr><td><code>$</code></td><td><code>$</code> (or <code>$$</code> when kind &gt; 1)</td><td><code>$</code></td></tr>
+<tr><td>other character</td><td><code>$</code> + four hex digits</td><td>same</td></tr>
+<tr><td><code>*init*</code></td><td><code>&lt;init&gt;</code></td><td><code>&lt;init&gt;</code></td></tr>
+</tbody>
+</table>
+
+<p>The symbolic mangler (<code>mangleSymbolic(name, context, force)</code>)
+is a different scheme, adapted from John Rose's "Symbolic Freedom in the
+VM".  It does not replace a character with a bare punctuation mark; it
+writes a backslash followed by a code, and it only runs when the name
+contains one of the characters in the table (or when <code>force</code>
+is true).  Context is <code>'C'</code> class, <code>'Q'</code> qualified,
+<code>'F'</code> field, <code>'M'</code> method, <code>'V'</code>
+variable:</p>
+
+<table class="grid">
+<thead><tr><th>Input</th><th>Symbolic output</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>/</code></td><td><code>\|</code></td><td>any context</td></tr>
+<tr><td><code>.</code></td><td><code>\,</code></td><td>except context <code>'Q'</code>, where dots separate name parts and are kept</td></tr>
+<tr><td><code>;</code></td><td><code>\?</code></td><td>any context</td></tr>
+<tr><td><code>$</code></td><td><code>\%</code></td><td>any context</td></tr>
+<tr><td><code>&lt;</code>, <code>&gt;</code></td><td><code>\^</code>, <code>\_</code></td><td>only in context <code>'M'</code>; <code>&lt;init&gt;</code> is handled before this table</td></tr>
+<tr><td><code>[</code>, <code>]</code></td><td><code>\{</code>, <code>\}</code></td><td>any context</td></tr>
+<tr><td><code>:</code></td><td><code>\!</code></td><td>any context</td></tr>
+<tr><td><code>\</code></td><td><code>\-</code></td><td>escaped only when <code>force</code> is true or some other character in this table is also present; a lone backslash is otherwise left alone</td></tr>
+<tr><td><code>- + * ? ! @</code></td><td>unchanged</td><td>the JVM permits these in field/method names even though Java source does not</td></tr>
+</tbody>
+</table>
+
+<p>Two details of the encoding are easy to miss.  First, when the first
+escaped character is not at index 0, the result is prefixed with
+<code>\=</code>; the demangler strips that prefix.  An empty name
+mangles to <code>\=</code>.  Second, if the name contains none of the
+characters in the table and <code>force</code> is false, the original
+name is returned unchanged, even if it is not a valid Java identifier.
+A Scheme field <code>tc-passed</code> hits exactly this case: it has no
+dangerous character, so the class file carries <code>tc-passed</code>
+verbatim, and <code>javap</code> prints it with quotes only because it is
+not a Java identifier.</p>
+
+<p><code>Mangling.mangleField</code> first calls
+<code>mangleNameIfNeeded</code>: a name that is already a valid Java
+identifier is returned unchanged; otherwise it goes through
+<code>mangleSymbolic(name, 'F', false)</code>.  That is why a Scheme
+field with a dot or slash acquires a backslash code, while a field with
+a hyphen keeps the hyphen.  A reader must not strip quotes or rewrite
+backslashes: the class-file name is the mangled string, and the constant
+pool stores it exactly.</p>
+
+<p>There is no <code>_star</code>, <code>_plus</code>, <code>_slash</code>
+or <code>_p</code> suffix, no "Java keyword gets an underscore" rule
+(the JVM permits keywords as member names), and no leading-underscore
+prefix for digits.  A name that is already valid Java is left alone.
+Two source names can still collide after mangling; the module-level
+collision check is the guard, and generated lambda names get a numeric
+suffix rather than a different escape scheme.</p>
 
 <h3>14.3 Static versus instance</h3>
 
@@ -1373,48 +1830,41 @@ the Scheme library is compiled by the compiler it is part of.</p>
 <h3>15.1 Target graph</h3>
 
 <table class="grid">
-<thead><tr><th>Target</th><th>Depends on</th></tr></thead>
+<thead><tr><th>Target</th><th>Depends on</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>all</code></td><td>&#8212;</td></tr>
-<tr><td><code>default</code></td><td>&#8212;</td></tr>
-<tr><td><code>classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>run</code></td><td>&#8212;</td></tr>
-<tr><td><code>runw</code></td><td>&#8212;</td></tr>
-<tr><td><code>build-settings</code></td><td>&#8212;</td></tr>
-<tr><td><code>build-tools</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java1</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java2</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java4</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java5</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java6</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java7</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java8</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java1</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java2</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java4</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java5</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java6</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java7</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java8</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java-auto</code></td><td>&#8212;</td></tr>
-<tr><td><code>preprocess</code></td><td>&#8212;</td></tr>
-<tr><td><code>make-char-tables</code></td><td>&#8212;</td></tr>
-<tr><td><code>-make-primvector-source</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-generate-simplevector-files</code></td><td>&#8212;</td></tr>
-<tr><td><code>generate-simplevector-files</code></td><td>&#8212;</td></tr>
-<tr><td><code>kawa.sh</code></td><td>&#8212;</td></tr>
-<tr><td><code>java-classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>lib-scm-classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>slib-scm-classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>script-factory-scheme</code></td><td>&#8212;</td></tr>
-<tr><td><code>jar</code></td><td>&#8212;</td></tr>
-<tr><td><code>kawa.bat</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-build</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-generated-simplevector-files</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-tools</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-dist</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean</code></td><td>&#8212;</td></tr>
-</tbody></table>
+<tr><td><code>all</code></td><td><code>select-java-auto, classes, jar, kawa.sh, kawa.bat</code></td><td>the default build</td></tr>
+<tr><td><code>default</code></td><td><code>all</code></td><td>Ant's implicit target</td></tr>
+<tr><td><code>classes</code></td><td><code>java-classes, lib-scm-classes, slib-scm-classes</code></td><td>all compiled classes</td></tr>
+<tr><td><code>run</code></td><td><code>classes</code></td><td>run the REPL from the build tree</td></tr>
+<tr><td><code>build-settings</code></td><td><code>build-tools</code></td><td>derived paths and host settings</td></tr>
+<tr><td><code>build-tools</code></td><td>&#8212;</td><td>compile <code>gnu.kawa.ant</code>/preprocessor tools</td></tr>
+<tr><td><code>select-java1/2/4/5/6/7/8</code></td><td><code>build-settings</code></td><td>select preprocessed Java variants for a source level</td></tr>
+<tr><td><code>-maybe-select-java1 .. -maybe-select-java8</code></td><td>&#8212;</td><td>one-level fallback chain keyed by <code>has-javaN</code></td></tr>
+<tr><td><code>select-java-auto</code></td><td>&#8212;</td><td>pick the highest available level</td></tr>
+<tr><td><code>preprocess</code></td><td><code>build-tools, build-settings</code></td><td>run <code>PreProcess</code> and copy sources</td></tr>
+<tr><td><code>make-char-tables</code></td><td><code>java-classes</code></td><td>generate <code>char-tables.iscm</code></td></tr>
+<tr><td><code>-make-primvector-source</code></td><td>&#8212;</td><td>expand one <code>PrimVector.template</code> variant</td></tr>
+<tr><td><code>-maybe-generate-simplevector-files</code></td><td>&#8212;</td><td>run the generator unless the generated sources are up to date</td></tr>
+<tr><td><code>generate-simplevector-files</code></td><td><code>build-tools</code></td><td>expand all 16 generated vector sources</td></tr>
+<tr><td><code>kawa.sh</code></td><td><code>build-settings</code></td><td>generate the launcher script</td></tr>
+<tr><td><code>java-classes</code></td><td><code>preprocess, generate-simplevector-files</code></td><td><code>javac</code> the Java sources</td></tr>
+<tr><td><code>lib-scm-classes</code></td><td><code>java-classes</code></td><td>compile <code>kawa/lib</code> in dependency batches</td></tr>
+<tr><td><code>slib-scm-classes</code></td><td><code>java-classes, make-char-tables</code></td><td>compile <code>gnu/kawa/slib</code></td></tr>
+<tr><td><code>script-factory-scheme</code></td><td>conditional on <code>-needs-scripting-inf</code></td><td>JSR-223 service metadata</td></tr>
+<tr><td><code>jar</code></td><td><code>classes, script-factory-scheme</code></td><td>package <code>lib/kawa.jar</code>, including ASM classes</td></tr>
+<tr><td><code>kawa.bat</code></td><td><code>build-settings</code>, if <code>isWindows</code></td><td>generate the Windows launcher</td></tr>
+<tr><td><code>test-init</code></td><td>&#8212;</td><td>prepare <code>tmp/tests</code> for the compile test</td></tr>
+<tr><td><code>test-smoke</code></td><td><code>classes</code></td><td>one <code>-e</code> program</td></tr>
+<tr><td><code>test-core</code>, <code>test-objects</code>, <code>test-libs</code>, <code>test-manual</code>, <code>test-syntax</code>, <code>test-data</code>, <code>test-java</code>, <code>test-reader</code>, <code>test-load</code></td><td><code>classes</code></td><td>run the matching Scheme file in a forked JVM</td></tr>
+<tr><td><code>test-compile</code></td><td><code>classes, test-init</code></td><td>compile <code>Hello.scm</code> and run the written class</td></tr>
+<tr><td><code>test</code></td><td><code>test-smoke, test-core, test-objects, test-libs, test-manual, test-syntax, test-data, test-java, test-reader, test-load, test-compile</code></td><td>the whole suite</td></tr>
+<tr><td><code>clean-build</code></td><td>&#8212;</td><td>remove build output and tools</td></tr>
+<tr><td><code>clean-generated-simplevector-files</code></td><td>&#8212;</td><td>remove the 16 generated vector sources</td></tr>
+<tr><td><code>clean-tools</code></td><td>&#8212;</td><td>remove bootstrapped tools</td></tr>
+<tr><td><code>clean-dist</code></td><td>&#8212;</td><td>remove distribution artifacts</td></tr>
+<tr><td><code>clean</code></td><td><code>clean-build, clean-tools, clean-dist, clean-generated-simplevector-files</code></td><td>full clean</td></tr>
+</tbody>
+</table>
 
 <p>The graph has three kinds of edges:</p>
 <ul>
@@ -1450,10 +1900,17 @@ before editing.</p>
 
 <p><code>jar</code> depends on <code>classes</code>, creates
 <code>lib/</code> if missing, and packages compiled classes plus
-<code>.scm</code> sources.  The sources are needed because a library can
-be compiled on demand.  A jar without <code>.scm</code> files can run
-already-compiled code but cannot import a library that was not compiled
-into it.</p>
+<code>META-INF/services</code>.  It does <i>not</i> package the
+<code>.scm</code> sources: every Scheme library module is compiled to a
+class by <code>lib-scm-classes</code>/<code>slib-scm-classes</code> before
+the jar is written, and the resulting classes are what the jar carries.
+A <code>.scm</code> file is needed at run time only for a library that was
+never compiled into the jar (for example a user's own source module).</p>
+
+<p>The jar also contains <code>org/objectweb/asm/**</code>, shadowed
+from the five <code>lib/asm-*.jar</code> files.  That is why a single
+<code>java -cp lib/kawa.jar kawa.repl</code> still compiles and loads
+classes: the translator's dependency is inside the jar, not beside it.</p>
 
 <h3>15.5 Failure modes</h3>
 
@@ -1463,8 +1920,9 @@ into it.</p>
 <tr><td><code>cannot convert literal ... to Type path</code></td><td>a library file passes a non-path literal to a typed parameter</td><td>the file and line in the <code>kawac</code> message; type annotation at the call</td></tr>
 <tr><td><code>ClassNotFoundException</code> for a task</td><td><code>kawa.jar</code> missing from Ant's classpath</td><td>the <code>&lt;taskdef&gt;</code> classpath</td></tr>
 <tr><td>stale class after edit</td><td>timestamp check or incremental build</td><td>clean the output tree; recompile the module</td></tr>
-<tr><td>works on Linux, fails on Windows</td><td><code>javac</code> sourcepath uses <code>:</code></td><td>the <code>srcdir</code> attribute; use <code>;</code> or a path element</td></tr>
+<tr><td>works on Linux, fails on Windows</td><td>a path list was joined with a hard-coded <code>:</code></td><td><code>javac.srcdir</code> now uses <code>${path.separator}</code> (B-15); check for any new hand-built path</td></tr>
 <tr><td>missing generated vector class</td><td><code>generate-simplevector-files</code> not run</td><td>the target graph; generated sources present</td></tr>
+<tr><td><code>NoClassDefFoundError: org/objectweb/asm/ClassWriter</code></td><td>a forked JVM without the five jars, or an old <code>lib/kawa.jar</code> built before the ASM pass</td><td><code>kawa.run.classpath</code> for forks; <code>ant jar</code> for the single-jar case</td></tr>
 </tbody>
 </table>
 
@@ -1479,7 +1937,9 @@ implemented here.</p>
 
 <h2 id="extend">16. Where to add things, without new files</h2>
 
-<p>The tree is deliberately frozen at the file level: no new
+<p>Apart from two additions made in the class-file pass --
+<code>gnu/bytecode/AsmClassWriter.java</code> and the <code>tests/</code>
+directory -- the tree is deliberately frozen at the file level: no new
 <code>.java</code> or <code>.scm</code> files, no removed subsystems
 revived.  A patch must fit an existing class or an existing library file.
 This section is a map of the seams.</p>
@@ -1520,12 +1980,17 @@ position, or diagnostics degrade.</p>
 
 <h3>16.5 A compiler fix</h3>
 
-<p>Fix the earliest pass that owns the invariant.  For example, a wrong
-type is a <code>TypeCheck</code>/<code>Semantics</code> issue, not a
-<code>CodeGen</code> issue; fixing it in <code>CodeGen</code> hides the
-bug and breaks other targets.  Add a comment with the invariant and the
-failing shape; the tree has no unit-test framework, so the library itself
-is the regression test.</p>
+<p>Fix the earliest pass that owns the invariant.  There is no
+<code>TypeCheck</code> or <code>Semantics</code> pass in this tree: a
+wrong type is owned by <code>InlineCalls</code> (which folds, selects
+primitive variants and inserts coercions) or by the node's
+<code>compile</code> method, not by <code>CodeGen</code>.  Fixing it in
+<code>CodeGen</code> hides the bug and breaks the other targets.  Add a
+comment with the invariant and the failing shape; <code>tests/</code>
+(chapter 22) is the regression suite, so add a check there when the fix
+is observable from Scheme.  For a class-file fix,
+<code>test-compile</code> is the only test that reads the written bytes
+back.</p>
 
 <h3>16.6 A build fix</h3>
 
@@ -1589,6 +2054,18 @@ change observable semantics and need a decision, not a patch.</p>
 
 <h3>18.3 Register</h3>
 
+<p>The third pass (2026-12-01) closed the safe half of the register: the
+user-visible option text (B-06, B-20), the two dead branches (B-11, B-12,
+where B-12 turned out to hide a real gap-fragment defect), argument
+validation (B-13), URI handling (B-14), and the two build assumptions
+(B-15, B-16).  It also fixed a race between name allocation and
+registration in the new class reader (B-22).  B-07, B-08, B-09 and B-10
+stay open because each needs a semantic decision, not a patch.  The final
+documentation pass (this revision) adds B-23, B-24, B-25 and B-26: all four
+were visible in the source (and in <code>tests/reader.scm</code> for the
+first two), but the earlier manuals asserted the intended contract, not
+the implemented behaviour.</p>
+
 <table class="grid small">
 <thead><tr><th>ID</th><th>Location</th><th>Severity</th><th>Status</th><th>Analysis and fix</th></tr></thead>
 <tbody>
@@ -1597,22 +2074,27 @@ change observable semantics and need a decision, not a patch.</p>
 <tr><td>B-03</td><td><code>gnu.kawa.io.PrettyWriter</code> option parsing</td><td>medium</td><td>fixed</td><td>A malformed width/indent argument could leave the writer with zero width or a negative indent.  The patch parses defensively and falls back to width 80, indent -1.  This preserves output for valid input and prevents a divide-by-zero or an infinite line.</td></tr>
 <tr><td>B-04</td><td><code>kawa.standard.IfFeature</code> property lookup</td><td>low</td><td>fixed</td><td>An absent OS property produced a null string and a misleading <code>cond-expand</code> result.  The patch defaults to the empty string, so the feature test fails cleanly instead of matching a null.</td></tr>
 <tr><td>B-05</td><td><code>build.xml</code> <code>jar</code> target</td><td>high</td><td>fixed</td><td>The target did not depend on <code>classes</code> and did not create <code>lib/</code>.  A clean tree failed with "no classes to package" or a missing directory.  The patch adds the dependency and <code>mkdir</code>; a clean build now reaches the jar step.</td></tr>
-<tr><td>B-06</td><td><code>kawa.repl.printOptions</code></td><td>medium</td><td>open</td><td>Still advertises <code>-w</code>, <code>--applet</code>, <code>--servlet</code>, and the <code>runw</code> path.  The classes behind them are trimmed, so the option either does nothing or fails with a reflection error.  Fix: remove the text or make the option print "not available in this build" before exiting.  This is a documentation/UX bug, not a compiler bug.</td></tr>
+<tr><td>B-06</td><td><code>kawa.repl.printOptions</code></td><td>medium</td><td>fixed</td><td>The help text still advertised <code>-w</code> and <code>--servlet</code>, and the <code>runw</code> Ant target launched <code>-w</code>.  The help entries and the <code>runw</code> target are gone; <code>-w</code> and <code>--servlet</code> now print a one-line "not available" message and exit non-zero instead of failing through reflection.  <code>--applet</code> stays: it sets a compiler flag (<code>Language.PARSE_FOR_APPLET</code>) that is still implemented.</td></tr>
 <tr><td>B-07</td><td><code>gnu.math.Complex</code>, <code>RatNum</code>, <code>Quaternion</code></td><td>high</td><td>open</td><td><code>equals</code> is value equality but <code>hashCode</code> is identity (inherited).  Equal numbers can hash differently, so a <code>HashMap</code> lookup by an equal number misses.  A per-class hash is not enough: the tower must agree on a canonical hash for exact/inexact representatives.  Fix needs a tower-wide decision and a compatibility note; see TODO.old.</td></tr>
 <tr><td>B-08</td><td><code>gnu.mapping.Promise.getValue</code></td><td>medium</td><td>open</td><td>Catches <code>InterruptedException</code> and retries the wait.  A thread blocked in <code>force</code> cannot be cancelled by interrupt.  This is a deliberate protocol choice in some Lisp runtimes, but it is hostile to thread pools.  Fix: restore the interrupt flag and throw a wrapped interruption, or document the non-cancellable contract.  The TODO records it as a decision, not a typo.</td></tr>
 <tr><td>B-09</td><td><code>gnu.mapping.QueueReader.read</code></td><td>medium</td><td>open</td><td>Same interrupt-swallowing pattern as B-08.  A reader thread waiting for a queue item cannot be stopped.  The same decision applies; do not fix one without the other, or the runtime will have two policies.</td></tr>
-<tr><td>B-10</td><td><code>gnu.mapping.Values.print</code></td><td>low</td><td>open</td><td>Printing forces <code>readable=true</code> regardless of the caller's mode.  A value tree printed by <code>display</code> can look like <code>write</code> output.  Fix: pass the readable flag through; this is small but changes output, so it belongs with a printing audit.</td></tr>
-<tr><td>B-11</td><td><code>gnu.mapping.CallContext.getRestPlainList</code></td><td>low</td><td>open</td><td>Contains an <code>if (false)</code> branch, so the fast path is dead and the slow path always runs.  Not a correctness bug, but it hides the intended optimization and misleads a reader.  Fix: remove the dead branch or implement the condition.</td></tr>
-<tr><td>B-12</td><td><code>gnu.kawa.io.CharArrayInPort.reset</code></td><td>low</td><td>open</td><td>A branch is unreachable, so a reset after a partial read can take the wrong path.  The class is used for in-memory input; a test that reads, resets, and reads again is the right regression.  Fix: simplify the state machine and test both directions.</td></tr>
-<tr><td>B-13</td><td><code>kawa.Telnet.main</code> port parsing</td><td>medium</td><td>open</td><td><code>Integer.parseInt</code> on the port argument is unguarded.  A non-numeric port throws <code>NumberFormatException</code> and prints a stack trace instead of usage.  Fix: validate range 1..65535 and print a one-line error; this is a small, safe patch.</td></tr>
-<tr><td>B-14</td><td><code>gnu.kawa.io.FilePath.valueOf("file:foo")</code></td><td>medium</td><td>open</td><td>A non-hierarchical URI has no path component; <code>URI.getPath()</code> returns null and the conversion can throw <code>IllegalArgumentException</code>.  Fix: reject non-hierarchical URIs with a <code>SyntaxException</code> that names the URI, or treat the scheme-specific part as a relative path.  Do not silently turn it into the current directory.</td></tr>
-<tr><td>B-15</td><td><code>build.xml</code> <code>javac</code> <code>srcdir</code></td><td>medium</td><td>open</td><td><code>srcdir="${build.preprocessed}:${src.dir}"</code> assumes a colon path separator.  On Windows the separator is <code>;</code>, and the second directory is misparsed.  Fix: use a <code>&lt;path&gt;</code> element or a property set per platform.  A Linux-only build will not catch this.</td></tr>
-<tr><td>B-16</td><td><code>build.xml</code> <code>clean</code></td><td>low</td><td>open</td><td><code>clean</code> does not remove generated vector sources or character tables.  A rebuild can reuse stale generated code, which looks like a compiler bug.  Fix: delete the generated directories and the preprocessed tree, then rebuild from source.</td></tr>
+<tr><td>B-10</td><td><code>gnu.mapping.Values.print</code></td><td>low</td><td>open</td><td>The local <code>readable</code> is a constant because the <code>Printable.print(Consumer)</code> protocol carries no mode bit; the consumer owns the format, not the printable.  Changing this is an API decision, not a local patch.  Note that Scheme output does not take this path: <code>DisplayFormat.writeValues</code> is registered for <code>Values</code> and prints each element through the active format, so <code>display</code> and <code>write</code> already differ correctly.  <code>Values.print</code> is reached only by direct <code>Printable</code> use.</td></tr>
+<tr><td>B-11</td><td><code>gnu.mapping.CallContext.getRestPlainList</code></td><td>low</td><td>fixed</td><td>The <code>if (false)</code> branch that called <code>matchError</code> is removed.  The method now documents what it actually does: it copies the remaining arguments without filtering keywords, so a caller that expects keyword processing must use <code>getRestArgsVector</code> or check <code>numKeywords</code>.</td></tr>
+<tr><td>B-12</td><td><code>gnu.kawa.io.CharArrayInPort</code> mark/reset</td><td>medium</td><td>fixed</td><td>The dead <code>if (false)</code> branch hid a real defect.  For a port opened on a string (<code>FString.openReader(start,end)</code>), <code>fill</code> moves to another fragment of the same character array, and the buffer offsets around the gap are not input.  <code>mark</code> now records the string element index (<code>limitIndex - (limit - pos)</code>) and <code>reset</code> rewinds <code>limitIndex</code> and clears the buffer, so the next <code>fill</code> restarts at the mark.  Regression: <code>string-port-mark-across-gap</code> in <code>tests/core.scm</code> uses a string with a gap and re-reads after <code>reset</code>.</td></tr>
+<tr><td>B-13</td><td><code>kawa.Telnet.main</code> port parsing</td><td>medium</td><td>fixed</td><td>A non-numeric port raised <code>NumberFormatException</code>; out-of-range values reached <code>Socket</code>.  Both are now rejected with a one-line message and a non-zero exit status; the accepted range is 1..65535.</td></tr>
+<tr><td>B-14</td><td><code>gnu.kawa.io.FilePath</code> file: URIs</td><td>medium</td><td>fixed</td><td><code>valueOf(String)</code> and <code>valueOf(URI)</code> both go through <code>fileFromUri</code>, which rejects an opaque URI (<code>file:foo</code>) or a non-<code>file</code> scheme with a <code>RuntimeException</code> naming the URI, instead of letting <code>new File(URI)</code> throw a JDK-worded <code>IllegalArgumentException</code>.  Regression: <code>manual-filepath-bad-uri</code> in <code>tests/manual.scm</code>.</td></tr>
+<tr><td>B-15</td><td><code>build.xml</code> <code>javac</code> <code>srcdir</code></td><td>medium</td><td>fixed</td><td><code>javac.srcdir</code> is now built from <code>${path.separator}</code>, and collapses to <code>${src.dir}</code> alone when the preprocessed tree is the source tree (the default), which also avoids naming one directory twice.  The Windows value of the separator is no longer hard-coded as a colon; the usual Linux build path is unchanged.</td></tr>
+<tr><td>B-16</td><td><code>build.xml</code> <code>clean</code></td><td>low</td><td>fixed</td><td><code>clean</code> now depends on <code>clean-generated-simplevector-files</code>, so the sixteen generated <code>gnu/lists/*Vector.java</code> files are removed and the next build reruns <code>generate-simplevector-files</code>.  <code>char-tables.iscm</code> is regenerated by <code>make-char-tables</code> on every build and is a tracked file, so <code>clean</code> leaves it in place (deleting it would dirty the work tree for no gain).</td></tr>
 <tr><td>B-17</td><td><code>kawa.lib.misc</code> <code>base-uri</code></td><td>low</td><td>open</td><td>Answers only the "no node" case.  The XML node protocol is trimmed, so a real base URI cannot be computed.  Fix: return <code>#f</code> consistently or document the limitation; do not pretend to support nodes.</td></tr>
 <tr><td>B-18</td><td><code>gnu.expr.Language.detect</code></td><td>low</td><td>open</td><td>The <code>kawa:LANG</code> escape hatch resolves only the four registered Scheme names; any other language returns null.  Callers use the result without a null check in some paths.  Fix: return a <code>Language</code> or throw a named "unknown language" error at the call site, not a bare null.</td></tr>
 <tr><td>B-19</td><td><code>gnu.expr.ModuleManager</code></td><td>low</td><td>design</td><td>Recompilation is keyed to file modification time.  A tool that rewrites a source without changing mtime can serve a stale class.  This is acceptable for an interactive build, but a batch build should use a clean output tree.  Not a code bug; a build-contract caveat.</td></tr>
-<tr><td>B-20</td><td><code>kawa.repl</code> GUI reflection</td><td>low</td><td>open</td><td><code>startJfxConsole()</code>, <code>startGuiConsole("swing")</code>, and the <code>javafx</code> branch of <code>browseManual</code> can only throw <code>ClassNotFoundException</code> in this tree.  They are retained for diff size.  Fix: delete the branches or guard them behind a feature check; a user who types the option should get a clear "not built" message.</td></tr>
+<tr><td>B-20</td><td><code>kawa.repl</code> GUI reflection</td><td>low</td><td>fixed</td><td>The user-visible part is gone: <code>-w</code> and the no-console fallback report "not available" instead of printing a reflection exception, and <code>--browse-manual</code> already names the removed viewers.  <code>startJfxConsole</code> and the <code>startGuiConsole</code> branches remain as inert helpers; no option reaches them with a removed-class name except the fallback chain, which catches the <code>ClassNotFoundException</code> and moves on.</td></tr>
 <tr><td>B-21</td><td><code>kawa/lib/misc.scm</code> <code>base-uri</code></td><td>high</td><td>fixed</td><td>The reported build failure <code>cannot convert literal (of type &lt;null&gt;) to Type path</code> came from a typed <code>let</code> whose optional <code>node</code> could be <code>#!null</code>.  The patch keeps the null branch outside the typed binding and returns <code>#f</code> when a node is supplied; the no-node branch still returns the current path.  This is a source-level fix, not a compiler relaxation: a null literal still cannot satisfy a path type.</td></tr>
+<tr><td>B-22</td><td><code>ClassFileInput</code> resolve/register</td><td>medium</td><td>fixed</td><td>Two threads reading the same class could both pass <code>resolve</code>, see an allocated name whose class was not yet registered, and allocate <code>$_1</code> for the second copy: one class, two names.  <code>lookup</code> now returns the allocated name even when the class is not registered yet, and <code>register</code> is synchronized on the same monitor as <code>resolve</code> so check-then-act is atomic.  The type map itself remains a plain <code>HashMap</code>; serialising this path does not make unrelated writers safe, it only stops this path from adding to the problem.</td></tr>
+<tr><td>B-23</td><td><code>gnu.bytecode.ClassFileInput.register</code></td><td>medium</td><td>open (design)</td><td><code>register</code> starts with <code>if (isPlatformName(internal)) return null;</code>.  The test runs after <code>relocate</code>, so <code>internal</code> is always <code>gnu/kawa/runtime/...</code> and the namespace prefix in <code>PLATFORM_PREFIXES</code> makes the test true.  The method therefore returns before installing the parsed <code>ClassType</code>, and <code>lookup</code> never finds it.  <code>allocatedShapes</code> still keeps the name stable and refuses <code>$_1</code> for an identical shape, but a second <code>readClassType</code> parses again and returns a different object.  The intended fix is to distinguish "never relocate" from "never register": call <code>isPlatformName</code> on the <i>original</i> name, or add a separate predicate that exempts <code>RUNTIME_NAMESPACE_INTERNAL</code>.  A test should assert identity (<code>eq?</code>), not only the printed name; the current <code>reader.scm</code> check does not.</td></tr>
+<tr><td>B-24</td><td><code>gnu.bytecode.ClassFileInput.parse</code> / <code>Type.getType</code></td><td>low</td><td>open (design)</td><td>A raw parse builds a fresh <code>ClassType</code> and fills it, but never registers it.  While its field and method descriptors are read, a descriptor that names the class itself (for example a method returning <code>Lgnu/bytecode/ClassType;</code>) calls <code>Type.getType</code>, which creates and registers an empty <code>ClassType</code> under the class's own name.  The registry is left holding that empty description, not the fully parsed one.  The parser cannot simply register the real type: raw parsing is documented as side-effect-free, and callers may rely on that.  The fix is to keep descriptor parsing from publishing a placeholder for the type under construction (a temporary "being parsed" guard), or to install the real type only in the policy path and remove/repair the placeholder there.  This is a registry-cleanliness defect, not a wrong parse of this file.</td></tr>
+<tr><td>B-25</td><td><code>gnu.math.Complex.toInexact</code></td><td>medium</td><td>open</td><td><code>toInexact()</code> returns <code>this</code> when <code>isExact()</code> is true, so an exact complex never becomes a <code>DComplex</code>.  <code>(inexact? (exact-&gt;inexact 1+2i))</code> is <code>#f</code>, while an inexact real converts normally.  The fix is to return <code>new DComplex(re().doubleValue(), im().doubleValue())</code> for the exact case too, and to add a test that checks both the class and the <code>inexact?</code> predicate.  This is a numeric-tower contract defect, not a reader issue.</td></tr>
+<tr><td>B-26</td><td><code>gnu.bytecode.ClassType.setClassfileVersion(int,int)</code></td><td>low</td><td>open</td><td>The two-argument setter packs <code>(major &amp; 0xFFFF) * 0x10000 + (minor * 0xFFFF)</code>, so a non-zero minor is multiplied by 65535 instead of stored in the low 16 bits.  <code>minor = 0</code> happens to work, which is why the default path is unaffected; in-tree callers use the one-int setter, and the two-arg form has no production caller.  Fix: <code>(major &lt;&lt; 16) | (minor &amp; 0xFFFF)</code>, plus a test with a non-zero minor.  This is an API-contract defect; the writer only reads the getters.</td></tr>
 </tbody>
 </table>
 
@@ -1632,21 +2114,26 @@ change observable semantics and need a decision, not a patch.</p>
 <p><code>TODO.old</code>, <code>NEWS.old</code>, <code>ANNOUNCE.old</code>,
 and <code>INSTALL.old</code> are frozen historical documents.  They are
 kept for provenance and are not a task list.  The live documents are
-<code>CHANGELOG</code>, <code>USER-MANUAL.html</code>, and this file.
-Renaming the historical files to <code>.old</code> is deliberate: a reader
-should not mistake an upstream wish list for a promise of this tree.</p>
+<code>CHANGELOG</code>, <code>USER-MANUAL.html</code>,
+<code>INTERNAL-MANUAL.html</code>, and <code>BYTECODE</code> (the plain-text
+paper on the class-file format and on the writer and reader described in
+chapters 20 and 21).  Renaming the historical files to <code>.old</code> is
+deliberate: a reader should not mistake an upstream wish list for a promise
+of this tree.</p>
 
 <h3>19.1 Tree-specific TODO items and their status</h3>
 
 <table class="grid">
 <thead><tr><th>Item in <code>TODO.old</code></th><th>Status</th><th>Where it stands</th></tr></thead>
 <tbody>
-<tr><td><code>repl</code> advertises <code>-w</code> although the GUI is gone</td><td>open</td><td>B-06; text still present, no working implementation</td></tr>
-<tr><td><code>startJfxConsole</code> / Swing / javafx manual branch</td><td>open</td><td>B-20; dead reflection retained for diff size</td></tr>
+<tr><td><code>repl</code> advertises <code>-w</code> although the GUI is gone</td><td>fixed</td><td>B-06; the help entry and the <code>runw</code> target are gone, and <code>-w</code> says "not available"</td></tr>
+<tr><td><code>startJfxConsole</code> / Swing / javafx manual branch</td><td>inert</td><td>B-20; the helpers remain but no option reaches them with a missing class, and failures are reported as text</td></tr>
 <tr><td><code>base-uri</code> answers only the no-node case</td><td>open</td><td>B-17; XML node protocol trimmed</td></tr>
 <tr><td><code>Language.detect</code> generic escape hatch</td><td>open</td><td>B-18; only scheme/r5rs/r6rs/r7rs registered</td></tr>
 <tr><td>numeric <code>hashCode</code> missing</td><td>open</td><td>B-07; needs a tower-wide decision</td></tr>
 <tr><td><code>Promise</code>/<code>QueueReader</code> interrupt policy</td><td>open</td><td>B-08, B-09; documented, not changed</td></tr>
+<tr><td><code>ClassFileInput</code> never registers a policy-read class</td><td>open</td><td>B-23; the namespace prefix and the platform test are the same predicate</td></tr>
+<tr><td>raw parse leaves a placeholder under the class's own name</td><td>open</td><td>B-24; registry cleanliness, not a wrong parse</td></tr>
 </tbody>
 </table>
 
@@ -1670,19 +2157,753 @@ if yes, document the equality contract and test hash-based collections.</li>
 is better than the current silent failure.</li>
 <li>Whether the build claims Windows support; if yes, fix B-15 and add a
 path-separator check.</li>
+<li>Whether the class reader should install its parsed types at all,
+and if so whether identity or only name stability is the contract
+(B-23); and whether a raw parse may publish any type (B-24).  These must
+be decided together, because the registry is the only shared state.</li>
 </ol>
+
+<h2 id="classfile-write">20. The class-file writer: AsmClassWriter</h2>
+
+<p><code>gnu.bytecode</code> used to serialise class files itself.  It
+does not any more: <code>ClassType.writeToStream</code> runs
+<code>doFixups</code>, hands the object to
+<code>AsmClassWriter.write</code>, and writes the returned bytes.  This
+chapter describes the translator, what it owns, what it refuses, and
+what a change to it must preserve.  The format itself, and the reasons
+behind each rule, are in <code>BYTECODE</code>; this is the map of the
+code.</p>
+
+<h3>20.1 Why a translator and not a serializer</h3>
+
+<p>A serializer writes the model's own representation: it copies Kawa's
+constant-pool indices, its StackMapTable bytes, its branch offsets.  A
+translator reads the model and re-expresses it in another library's
+terms: it hands ASM class names, descriptors, instruction opcodes,
+labels and frame contents, and lets ASM assign indices, choose branch
+widths, frame the <code>Code</code> attribute and encode
+<code>StackMapTable</code>.</p>
+
+<p>The translator exists because the second form is checkable.  ASM is
+a maintained implementation of the format; every rule it applies
+(pool indexing, <code>wide</code> handling, switch padding, frame
+compression) is one this tree no longer has to get right by hand.  The
+price is that no raw index may cross the boundary, which is why
+attributes with opaque bodies are refused rather than copied (20.8).</p>
+
+<h3>20.2 The class and its parts</h3>
+
+<table class="grid">
+<thead><tr><th>Member</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>write(ClassType)</code></td><td>the only entry point; returns the class-file bytes</td></tr>
+<tr><td><code>writeHeader</code></td><td>version, access flags, this/super, interfaces, signature</td></tr>
+<tr><td><code>writeSource</code></td><td><code>SourceFile</code> attribute, or nothing</td></tr>
+<tr><td><code>writeEnclosingMethod</code></td><td><code>EnclosingMethod</code> for a local or anonymous class</td></tr>
+<tr><td><code>writeClassAnnotations</code></td><td>visible and invisible class annotations, type annotations</td></tr>
+<tr><td><code>writeInnerClasses</code></td><td>one <code>visitInnerClass</code> per recorded entry</td></tr>
+<tr><td><code>writeRawClassAttributes</code></td><td>zero-length class-level markers only</td></tr>
+<tr><td><code>writeFields</code></td><td>fields, their signatures, constant values, zero-length markers</td></tr>
+<tr><td><code>writeMethods</code></td><td>methods, exceptions, annotations, then a <code>CodeTranslator</code></td></tr>
+<tr><td><code>RawAttribute</code>, <code>rawAttribute</code></td><td>the only raw-attribute path; zero-length bodies only</td></tr>
+<tr><td><code>CodeTranslator</code></td><td>one per method body: labels, lines, frames, exception table, instructions, locals</td></tr>
+<tr><td><code>FrameCursor</code></td><td>u1/u2 reader over <code>StackMapTableAttr.data</code></td></tr>
+<tr><td><code>collectLabels</code></td><td>mark every pc a branch, switch, handler or local range uses</td></tr>
+<tr><td><code>collectLineNumbers</code></td><td>pc to source line</td></tr>
+<tr><td><code>collectStackMapFrames</code></td><td>decode the recorded frames; see 20.6</td></tr>
+<tr><td><code>visitLabelAt</code></td><td>label, then frame, then line number, at one pc</td></tr>
+<tr><td><code>visitStackMapFrame</code></td><td>re-emit one frame in compressed form</td></tr>
+<tr><td><code>writeExceptionTable</code></td><td>one <code>visitTryCatchBlock</code> per entry</td></tr>
+<tr><td><code>writeInstructions</code></td><td>decode <code>CodeAttr.getCode()</code> and replay it</td></tr>
+<tr><td><code>writeLocalVariables</code></td><td>one <code>visitLocalVariable</code> per live range</td></tr>
+<tr><td><code>writeRawCodeAttributes</code></td><td>zero-length code-level markers only</td></tr>
+</tbody>
+</table>
+
+<p>Order is fixed by <code>ClassVisitor</code> and by two local rules:
+<code>collectLabels</code> runs before instruction replay, because a
+backward branch target must already have a <code>Label</code> when the
+stream reaches it; and a frame is visited between the
+<code>visitLabel</code> of its offset and the instruction at that
+offset, which is the order <code>ClassReader</code> produces and the
+order ASM expects.</p>
+
+<h3>20.3 Header rules that are easy to get wrong</h3>
+
+<ul>
+<li>A super class name of <code>null</code> is legal only for
+<code>java/lang/Object</code> and for a module-info class
+(<code>ACC_MODULE</code>).  Every other class, interfaces included,
+has a super class.  Passing null through to ASM for anything else
+produces a file the JVM rejects at load.</li>
+<li><code>this_name</code> is internal form (slashes, no
+<code>.class</code>).  A dotted name would be encoded as a single
+identifier and produce a <code>NoClassDefFoundError</code> naming a
+class that looks like a package.</li>
+<li>The signature argument of <code>visit</code> is the generic
+signature, or null.  It is metadata: erasure already happened in the
+descriptor, and a signature that disagrees with the descriptor breaks
+reflection but not execution.</li>
+<li><code>writeSource</code> collects <code>SourceFileAttr</code> and
+<code>SourceDebugExtAttr</code> from the class attributes and calls
+<code>visitSource(file, debug)</code> when either is present.  The debug
+extension bytes are decoded as UTF-8, which every JVM supports; ASM writes
+each of the two attributes only when its argument is non-null.</li>
+</ul>
+
+<h3>20.4 Fields and methods</h3>
+
+<p><code>writeFields</code> calls <code>visitField(access, name,
+descriptor, signature, value)</code> and then attaches what the
+<code>Field</code> carries: annotations, and zero-length
+<code>Deprecated</code>/<code>Synthetic</code> markers through
+<code>rawAttribute</code>.  The constant value is passed as an
+<code>Object</code> (boxed primitive or <code>String</code>); ASM
+interns it in the pool.  Kawa's <code>ConstantValueAttr</code> index is
+looked up, not forwarded.</p>
+
+<p><code>writeMethods</code> does the same for methods:
+<code>visitMethod</code>, the <code>Exceptions</code> array built from
+<code>ExceptionsAttr</code>, annotations (including parameter
+annotations through <code>RuntimeParameterAnnotationsAttr</code>'s
+package-private <code>getParameterEntries()</code>), then a
+<code>CodeTranslator</code> when the method has a body: <code>code</code>
+non-null and the method neither abstract nor native.  Abstract and native
+methods have no <code>Code</code> attribute and therefore no translator.</p>
+
+<h3>20.5 The body: CodeTranslator</h3>
+
+<pre class="diagram">mv.visitCode()
+collectLabels()          every branch/switch target, handler start and end,
+                         local-variable range, 0 and code length
+collectLineNumbers()
+collectStackMapFrames()  decode StackMapTableAttr into frames (20.6)
+writeExceptionTable()    visitTryCatchBlock(start, end, handler, type)
+writeInstructions()      decode code[] and replay, label by label
+writeLocalVariables()    visitLocalVariable(name, desc, sig, start, end, slot)
+writeRawCodeAttributes() zero-length markers only
+mv.visitMaxs(maxStack, maxLocals)
+</pre>
+
+<p>The decoder is a straight switch on JVMS opcode numbers 0x00-0xC9.
+ASM's <code>Opcodes</code> interface deliberately omits the values it
+never needs to name, so the translator declares them itself
+(<code>LDC_W</code> 19, <code>LDC2_W</code> 20, <code>WIDE</code> 196,
+<code>GOTO_W</code> 200, <code>JSR_W</code> 201).  Instruction
+selection -- short versus long load forms, <code>goto</code> versus
+<code>goto_w</code> at fixup time, <code>ldc</code>/<code>ldc_w</code>/
+<code>ldc2_w</code> -- was already decided in <code>CodeAttr</code>; the
+translator only reads what is in the byte array.</p>
+
+<ul>
+<li><b>Constants.</b> <code>ldc</code>/<code>ldc_w</code>/<code>ldc2_w</code>
+look the index up in <code>ConstantPool</code> and pass the value
+(<code>Integer</code>, <code>Float</code>, <code>Long</code>,
+<code>Double</code>, <code>String</code>, <code>Type</code>, or
+<code>Handle</code>), never the index.</li>
+<li><b>Locals.</b> The <code>_0.._3</code> short forms become
+<code>(opcode, slot)</code> and replay as <code>visitVarInsn</code>;
+<code>wide</code> is consumed and widens the index.  <code>iinc</code>
+becomes <code>visitIincInsn</code>, with the wide form widening both
+fields.</li>
+<li><b>Branches.</b> Every target becomes a <code>Label</code> from
+<code>labelAt(pc)</code>; because <code>collectLabels</code> pre-marked
+it, the label exists and has a position before it is used.</li>
+<li><b>Switches.</b> The padding is computed from the pc exactly as
+JVMS 6.5 prescribes, then
+<code>visitTableSwitchInsn</code>/<code>visitLookupSwitchInsn</code>.</li>
+<li><b>Members.</b> Field and method instructions decode the pool
+entry into owner, name and descriptor.  <code>invokeinterface</code>
+has two operand bytes after the pool index: a slot count and a reserved
+zero.  The translator skips both and returns <code>pc + 5</code> without
+checking either; ASM recomputes the count from the descriptor, and the
+class file's reserved byte is not part of ASM's model.  A malformed count
+is therefore ignored rather than rejected.</li>
+<li><b>Types.</b> <code>new</code>, <code>anewarray</code>,
+<code>checkcast</code>, <code>instanceof</code> and
+<code>multianewarray</code> pass the class name; <code>newarray</code>
+passes the primitive <i>atype</i> code (4..11).</li>
+<li><b><code>invokedynamic</code></b> (0xBA) throws
+<code>UnsupportedOperationException</code>: see 20.9.</li>
+</ul>
+
+<p>Legacy subroutines (<code>jsr</code>/<code>ret</code>, used for
+inlined <code>finally</code> before class file version 50) are
+decoded and replayed like branches.  This tree only emits them for
+versions below 50, where no stack maps exist.</p>
+
+<h3>20.6 Frame replay</h3>
+
+<p><code>CodeAttr</code> records frames and encodes them into
+<code>StackMapTableAttr.data</code> (a two-byte entry count followed by
+the compressed entries).  <code>collectStackMapFrames</code> decodes
+that byte array back into <code>(offset, locals, stack)</code>:</p>
+
+<ul>
+<li><code>FrameCursor</code> reads u1/u2; the first byte selects
+<code>same</code>, <code>same_locals_1_stack_item</code> (and its
+extended form), <code>chop</code>, <code>same_frame_extended</code>,
+<code>append</code> or <code>full</code>, exactly as JVMS 4.7.4
+defines them;</li>
+<li>chop and append adjust the running locals list
+(<code>truncateLocals</code>, <code>appendLocals</code>); full replaces
+it;</li>
+<li><code>readVerificationType</code> maps tag 7 to a class name, tag 8
+to a <code>Label</code> for the <code>new</code> at that offset, and
+tags 0..6 to <code>TOP/INTEGER/FLOAT/DOUBLE/LONG/NULL/
+UNINITIALIZED_THIS</code>;</li>
+<li><code>initialLocals</code> builds the parameter frame from the
+method descriptor, including the implicit <code>this</code> for
+instance methods and constructors;</li>
+<li>frames are only collected when the class file version is 50 or
+higher; below that there is no attribute and the verifier infers.</li>
+</ul>
+
+<p><code>visitStackMapFrame</code> re-emits each frame in compressed
+form (<code>F_SAME</code>, <code>F_SAME1</code>, <code>F_APPEND</code>,
+<code>F_CHOP</code>, <code>F_FULL</code>):</p>
+
+<ul>
+<li>the first frame is <code>F_SAME</code> when its locals equal
+<code>initialLocals</code> and its stack is empty -- exactly what
+<code>CodeAttr</code> wrote for a branch target at offset 0
+(<code>same_frame(0)</code>); otherwise it is <code>F_FULL</code>;</li>
+<li>later frames: equal locals and empty stack gives
+<code>F_SAME</code>; equal locals and one stack item gives
+<code>F_SAME1</code>; a pure append of 1..3 locals with an empty
+stack gives <code>F_APPEND</code> with only the added types; a pure
+chop of 1..3 gives <code>F_CHOP</code>; everything else is
+<code>F_FULL</code>;</li>
+<li><code>samePrefix</code> decides whether a difference is an append
+or a chop, and <code>lastFrameLocals</code> tracks the previous
+frame.</li>
+</ul>
+
+<p>Two failures shaped this code, and both are regression tests in
+spirit:</p>
+
+<ol>
+<li><b>Offset 0 must keep its frame.</b> A backward branch to offset 0
+(a loop whose body starts the method) makes offset 0 a branch target.
+Treating it as the implicit parameter frame and dropping the entry
+produces <code>VerifyError: Expecting a stackmap frame at branch
+target 0</code>.  Observed in <code>kawa/standard/syntax.scm</code>'s
+<code>syntaxSource</code>, fixed by keeping the entry and emitting
+<code>F_SAME</code> for it.</li>
+<li><b>No <code>F_NEW</code>.</b> With <code>F_NEW</code> ASM
+synthesises the implicit initial frame at the first
+<code>visitFrame</code>; a first frame that is an append or a chop
+then throws <code>IllegalStateException</code>.  Emitting the
+compressed form and choosing <code>F_SAME</code> for the parameter
+frame avoids both the synthesis and the exception.</li>
+</ol>
+
+<h3>20.7 Why <code>ClassWriter(0)</code></h3>
+
+<p>The constructor accepts only <code>COMPUTE_MAXS</code> and
+<code>COMPUTE_FRAMES</code>.  Zero means "what I visit is final", and
+both alternatives were rejected for reasons, not for taste:</p>
+
+<ul>
+<li><code>COMPUTE_FRAMES</code> ignores every <code>visitFrame</code>
+call and recomputes frames from the class hierarchy.  It would have
+to guess the super classes of classes being generated in the same
+compilation and not yet written, and a guess that is too wide
+(<code>Object</code>) is rejected by the verifier at the point where
+the value is used.  <code>CodeAttr</code>'s type model knows those
+classes, which is the whole point of recording frames there.</li>
+<li><code>COMPUTE_MAXS</code> ignores the values passed to
+<code>visitMaxs</code> and recomputes them.  That would hide a wrong
+<code>max_stack</code> in <code>CodeAttr</code> instead of reporting
+it, at the cost of a data-flow pass per method.</li>
+</ul>
+
+<p><code>mv.visitMaxs(code.getMaxStack(), code.getMaxLocals())</code>
+is therefore a genuine assertion, not a formality.</p>
+
+<h3>20.8 Attributes: translate or refuse</h3>
+
+<table class="grid">
+<thead><tr><th>Attribute</th><th>Translation</th></tr></thead>
+<tbody>
+<tr><td><code>SourceFile</code></td><td><code>visitSource</code></td></tr>
+<tr><td><code>Signature</code></td><td>signature argument of class/field/method</td></tr>
+<tr><td><code>InnerClasses</code></td><td><code>visitInnerClass</code> per entry</td></tr>
+<tr><td><code>EnclosingMethod</code></td><td><code>visitOuterClass</code></td></tr>
+<tr><td><code>ConstantValue</code></td><td>value argument of <code>visitField</code></td></tr>
+<tr><td><code>Exceptions</code></td><td>exceptions array of <code>visitMethod</code></td></tr>
+<tr><td><code>Code</code></td><td>the translator itself</td></tr>
+<tr><td><code>LineNumberTable</code></td><td><code>visitLineNumber</code></td></tr>
+<tr><td><code>LocalVariableTable</code>, <code>LocalVariableTypeTable</code></td><td><code>visitLocalVariable</code></td></tr>
+<tr><td><code>StackMapTable</code></td><td>frames (20.6); ASM regenerates the attribute</td></tr>
+<tr><td>annotations (class, field, method, parameter, default)</td><td><code>visitAnnotation</code> family</td></tr>
+<tr><td><code>Deprecated</code>, <code>Synthetic</code></td><td>zero-length raw attribute</td></tr>
+<tr><td>anything else with a body</td><td><b>refused</b>: <code>ClassFormatError</code></td></tr>
+</tbody>
+</table>
+
+<p>The rule behind the last row: a raw attribute body may contain
+constant-pool indices of the file it came from.  ASM builds a
+different pool, so a verbatim copy would point at unrelated entries --
+a silently corrupt class file, which is worse than a loud refusal.
+Zero-length bodies are safe because they contain no indices, and the
+JVMS requires zero length for both markers
+(4.7.15 <code>Deprecated</code>, 4.7.8 <code>Synthetic</code>).
+Attributes ASM generates itself (<code>Code</code>,
+<code>StackMapTable</code>, <code>BootstrapMethods</code>) are never
+passed through raw, or they would be duplicated.</p>
+
+<h3>20.9 The two refusals</h3>
+
+<ul>
+<li><b><code>invokedynamic</code>.</b> Kawa has
+<code>CpoolInvokeDynamic</code> (bootstrap index and a
+<code>NameAndType</code>) but no <code>BootstrapMethods</code> model:
+no method handle for the bootstrap, no static arguments, no way to
+add the pool entries ASM needs.  Emitting the instruction without
+that attribute produces a file that fails at link time, so
+<code>CodeTranslator</code> throws
+<code>UnsupportedOperationException</code>.  Kawa does not emit the
+instruction itself, so this is a guard, not a language limit.</li>
+<li><b>Non-empty raw attributes.</b> <code>ClassFormatError</code>
+naming the attribute, from <code>rawAttribute</code>.  See 20.8.</li>
+</ul>
+
+<h3>20.10 What a change to the writer must preserve</h3>
+
+<ol>
+<li>The public API of <code>gnu.bytecode</code> does not change: clients
+build <code>ClassType</code>/<code>Field</code>/<code>Method</code>/
+<code>CodeAttr</code> and call <code>writeToStream</code>/
+<code>writeToArray</code>/<code>writeToFile</code>.  No client may be
+asked to know about ASM.</li>
+<li><code>ClassWriter(0)</code> stays 0 (20.7).</li>
+<li>Every attribute either translates or is refused; nothing is
+dropped silently.</li>
+<li>Every recorded frame is visited, including the one at offset 0,
+in increasing offset order.</li>
+<li><code>collectLabels</code> runs before replay and marks branch
+targets, switch targets, handler starts and ends, and local-variable
+ranges.</li>
+<li>A frame is visited between the label and the instruction at its
+offset, and the line number after the frame.</li>
+<li><code>visitMaxs</code> receives <code>CodeAttr</code>'s numbers
+unchanged.</li>
+</ol>
+
+
+<h2 id="classfile-read">21. The class-file reader: ClassFileInput</h2>
+
+<p>The reader turns a <code>.class</code> file into a
+<code>ClassType</code> without loading the class into the JVM.  It is
+<i>designed</i> to be the compiler's view of Java types on the
+classpath and <code>gnu.kawa.reflect</code>'s view of classes that are
+not loaded yet.  In this tree the policy entry point has no production
+caller; <code>tests/reader.scm</code> is its only caller, so the
+chapters below describe both the intended contract and the places where
+the implementation does not currently meet it.</p>
+
+<h3>21.1 The problem it solves</h3>
+
+<p>Reading a class under the name written in the file has two
+failure modes.  Two different files can claim the same name -- an
+obsolete copy on the classpath and the current one -- and the second
+read would overwrite the first description in the type registry, so
+half the compiler would hold one shape and half the other.  And a
+class that also exists, under its own name, in the running JVM would
+shadow the platform class: a description would win over the class the
+JVM must resolve.</p>
+
+<p>The policy answers both: every non-platform class is filed under
+a private namespace, and duplicates inside that namespace are decided
+by content.</p>
+
+<h3>21.2 The path</h3>
+
+<pre class="diagram">bytes
+  |
+  v
+new ClassReader                 parse enough to read the name
+  |
+  v
+isPlatformName?  -- yes --> parse verbatim, done
+  |
+  no
+  v
+shapeOf(reader, name)           the fingerprint (21.3)
+  |
+  v
+resolve(name, shape)            namespace name, or reuse (21.4)
+  |
+  v
+ClassRemapper                   rewrite the whole file to the new name
+  |
+  v
+parse                           Kawa's own DataInputStream reader
+  |
+  v
+register                        Type.mapNameToType, reuse if identical
+</pre>
+
+<p><code>parse</code> is the historical reader in this class: magic,
+versions, constant pool, class info, fields, methods, attributes,
+building Kawa's own <code>Type</code>, <code>Field</code>,
+<code>Method</code> and <code>*Attr</code> objects
+(<code>MiscAttr</code> for unknown bodies).  ASM is used for the
+<i>rewriting</i>, not for the parsing: the compiler wants Kawa's
+model, not ASM's tree API.</p>
+
+<h3>21.3 The shape fingerprint</h3>
+
+<p><code>shapeOf</code> answers "is this the same class as the one
+already registered?".  It hashes, in a fixed order:</p>
+
+<ul>
+<li>the access bits masked by <code>SHAPE_ACCESS_MASK</code>: public,
+final, interface, abstract, annotation, enum.  These are the values
+the class file and <code>java.lang.reflect.Modifier</code> share,
+which is what lets a read class be compared with a loaded one.
+<code>ACC_SYNTHETIC</code> is deliberately excluded:
+<code>Class.getModifiers()</code> does not promise to report it on
+JDK 21, so including it would make the two views disagree about
+identical classes;</li>
+<li>the super class, and the interfaces as a comma-separated canonical
+string; <code>shapeOf</code> sorts the interface names, so their order
+in the file does not matter;</li>
+<li>the name/descriptor set of the fields, and of the methods, both
+sorted, so declaration order does not matter.</li>
+</ul>
+
+<p>The name of the class itself is canonicalised to the placeholder
+<code>&lt;self&gt;</code>, in names and inside descriptors, arrays
+included (<code>canonicalDescriptor</code>).  A fingerprint must not
+depend on the name a class was filed under: the same class read twice
+may have been renamed between the two reads, and it still has to
+compare equal.</p>
+
+<p>A fingerprint is not a hash of the file.  Two classes with the
+same shape are the same class for every purpose the compiler has:
+same members, same signatures, same hierarchy, same flags.  Debug
+attributes, line numbers and constant-pool layout are not identity.</p>
+
+<h3>21.4 The collision rule</h3>
+
+<table class="grid">
+<thead><tr><th>State of the candidate name</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>free</td><td>allocate it</td></tr>
+<tr><td>already allocated for the same shape</td><td><code>lookup</code> returns that name; the reader reuses the registered <code>ClassType</code> only if one is actually in <code>Type.mapNameToType</code>.  In this tree <code>register</code> never installs one (B-23), so a second read parses again and returns a different object with the same name</td></tr>
+<tr><td>taken by a class of a different shape</td><td>try <code>name$_1</code>, then <code>$_2</code>, up to <code>$_999</code></td></tr>
+<tr><td>all 999 taken</td><td><code>ClassFormatError: cannot allocate a name for ...</code></td></tr>
+</tbody>
+</table>
+
+<p><code>resolve</code> and <code>register</code> are both
+<code>synchronized</code> on the class, and the allocation maps are
+<code>ConcurrentHashMap</code>, because a class can be read while
+another thread compiles.  The two halves agree about a name that is
+allocated but not registered yet: a second thread with the same shape
+uses that name rather than falling through to <code>$_1</code>.
+<code>lookup</code> returns the allocated name even while
+<code>Type.lookupType</code> answers null, and <code>register</code>
+repeats the shape check under the same monitor.  That check would make
+two reads of the same class return one identity, but it is unreachable
+for every policy-read class because of the early platform return
+(B-23).  The type map itself is a plain <code>HashMap</code>;
+serialising this path keeps <i>these</i> two writers consistent, and is
+not a general lock for the registry.</p>
+
+<p>The shape fingerprint is deliberately not a file hash.  Two
+class files with the same access flags, hierarchy, field descriptors and
+method descriptors are treated as the same class even if their bytecode,
+line numbers or constant pools differ.  That is the right identity for
+compilation (member lookup, overload resolution, field layout) and the
+wrong identity for byte-for-byte reproducibility.  A caller that needs
+bytes should compare bytes, not call <code>shapeOf</code>.</p>
+
+<h3>21.5 Platform names</h3>
+
+<p><code>PLATFORM_PREFIXES</code> lists <code>java/</code>,
+<code>javax/</code>, <code>jdk/</code>, <code>sun/</code>,
+<code>com/sun/</code>, <code>org/w3c/</code>, <code>org/xml/</code>,
+<code>org/objectweb/asm/</code>, plus the namespace itself
+(<code>gnu/kawa/runtime/</code>).  The list serves two different
+purposes: <code>isPlatformName</code> before relocation means "do not
+file this under the namespace", and the same predicate inside
+<code>register</code> is meant to mean "do not install this".  Because
+<code>register</code> runs after relocation, the namespace entry makes
+every policy class look like a platform class, which is B-23.  The list
+itself is correct for the first purpose; the second purpose needs a
+different predicate.</p>
+
+<p>A platform class is the authority for its own shape, and a private
+copy under another name could not be linked to it.  The reader parses
+such a name verbatim; it does not install it, and
+<code>Type.lookupType</code> normally finds the platform class first.</p>
+
+<h3>21.6 Entry points</h3>
+
+<table class="grid">
+<thead><tr><th>Method</th><th>Behaviour</th></tr></thead>
+<tbody>
+<tr><td><code>readClassType(InputStream)</code></td><td>policy on</td></tr>
+<tr><td><code>readClassType(InputStream, boolean)</code></td><td>policy per the flag</td></tr>
+<tr><td><code>readClassType(byte[], boolean)</code></td><td>the in-memory form the policy code itself uses</td></tr>
+<tr><td><code>readClassTypeRaw(byte[])</code></td><td>parse only: no relocation and no explicit registration, but descriptor self-references can still create a registry placeholder (B-24)</td></tr>
+<tr><td><code>ClassFileInput(ClassType, InputStream)</code></td><td>the classic constructor, fills a caller-supplied object</td></tr>
+</tbody>
+</table>
+
+<p><code>relocate = false</code> exists for callers that must
+introspect a class which also exists, under its own name, in the
+running JVM: the namespace copy would carry another name and could
+not be linked to the platform class.</p>
+
+<p>All four static entry points promise <code>IOException</code> and
+<code>ClassFormatError</code>.  The policy path builds an ASM
+<code>ClassReader</code> before relocation and wraps its
+<code>RuntimeException</code> as <code>ClassFormatError</code>; the
+historical parser rejects bad magic, truncation and bad attribute
+lengths with <code>ClassFormatError</code> as well.  A malformed file
+does not return a half-built <code>ClassType</code>; <code>tests/reader.scm</code>
+checks garbage bytes, an empty stream and the policy-on path.</p>
+
+<h3>21.7 Scope, and the module identity rule</h3>
+
+<p>Only the reading path relocates.  <code>ArrayClassLoader</code>
+and <code>ZipLoader</code> keep defining generated and compiled
+classes under their own names, because the compiler requires class
+name == module name (chapter 14).  Renaming a generated module class
+would break <code>ModuleManager</code>'s lookup, not fix anything.</p>
+
+<h3>21.8 The ordering caveat</h3>
+
+<p>A reference to a class that has not been read yet is rewritten to
+its unsuffixed namespace name.  If that class later collides and
+becomes <code>$_1</code>, the earlier reference still names the
+unsuffixed class, which by then does not exist.  With no collisions
+-- the normal case -- the mapping is stable.  A future fix would have
+to defer reference rewriting until all classes of a compilation unit
+are known, which is a larger change than this pass allowed.</p>
+
+<h3>21.9 What is covered, and what is not</h3>
+
+<p><code>tests/reader.scm</code> now exercises
+<code>ClassFileInput.readClassType</code> and
+<code>readClassTypeRaw</code> from Scheme with 36 checks: policy on and
+off, name stability, platform names, shape collisions, malformed
+bytes, truncation, interface and code attributes.  It does not assert
+object identity, and it cannot see the registry without Java reflection,
+so the two facts that matter most for B-23/B-24 are recorded here rather
+than enforced there:</p>
+
+<ul>
+<li>two policy reads of the same bytes return two different
+<code>ClassType</code> objects, although both carry the same stable
+name (B-23);</li>
+<li>a raw parse of a class whose descriptors mention itself leaves an
+empty <code>ClassType</code> registered under the class's own name
+(B-24).</li>
+</ul>
+
+<p>The ordinary compiler, writer and loader paths do not go through
+this reader: they use <code>AsmClassWriter</code> for output and the
+platform loaders for input.  The reader is a library entry point and a
+test subject, not the compiler's import mechanism.</p>
+
+
+<h2 id="tests">22. The test harness</h2>
+
+<p>The tree carries a Scheme test suite under <code>tests/</code>, run
+by <code>build.xml</code> through the built <code>kawa.repl</code>.  It
+is the only executable check on the emitted bytes: each test file is
+compiled, so every branch, exception table and frame must survive the
+JVM verifier before a single <code>ok</code> line prints.  The counts
+below are from the clean run used for this revision
+(<code>ant test</code>, JDK 21, 2026-12-01).</p>
+
+<h3>22.1 Files</h3>
+
+<table class="grid">
+<thead><tr><th>File</th><th>Checks</th><th>Covers</th></tr></thead>
+<tbody>
+<tr><td><code>harness.scm</code></td><td>&#8212;</td><td><code>check</code>, <code>check-true</code>, <code>check-error</code>, <code>finish!</code>, <code>tc-same?</code></td></tr>
+<tr><td><code>core.scm</code></td><td>83</td><td>numbers, strings, lists, vectors, control, records, parameters, ports, promises, continuations, <code>eval</code>, locations</td></tr>
+<tr><td><code>objects.scm</code></td><td>36</td><td><code>define-simple-class</code>: constructors, fields, static members, inheritance, interfaces, overloads, rest arguments, <code>try-finally</code>, arrays, anonymous classes, enums</td></tr>
+<tr><td><code>libs.scm</code></td><td>83</td><td><code>kawa/lib</code> and SRFI surfaces: lists, strings, vectors, bytevectors, SRFI 1/13/69, regex, ports, <code>format</code></td></tr>
+<tr><td><code>manual.scm</code></td><td>65</td><td>executable examples of user-manual forms, section by section</td></tr>
+<tr><td><code>syntax.scm</code></td><td>81</td><td>lexical syntax and datum forms, macros, argument lists, import sets and libraries</td></tr>
+<tr><td><code>data.scm</code></td><td>94</td><td>numbers, bitwise operations, characters, strings, lists, vectors, uniform vectors, arrays, streams, <code>(rnrs hashtables)</code></td></tr>
+<tr><td><code>java.scm</code></td><td>31</td><td>Java interoperability: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null</td></tr>
+<tr><td><code>reader.scm</code></td><td>36</td><td><code>ClassFileInput</code>: policy on/off, raw parsing, platform names, collisions, malformed input</td></tr>
+<tr><td><code>project/</code> (5 files)</td><td>12</td><td>a multi-file project loaded with <code>(load ...)</code> in dependency order: helpers, queue, matrix library, entry point</td></tr>
+<tr><td><code>compile/Hello.scm</code></td><td>5</td><td>compiled to a <code>.class</code> file, then loaded and run as a class</td></tr>
+</tbody>
+</table>
+
+<p>Total: 521 checks across the nine counted Scheme groups
+(<code>core</code> through <code>project</code>); <code>compile</code>
+adds five, and <code>test-smoke</code> adds one.  A failing check is
+printed and counted; <code>finish!</code> raises if
+<code>failures</code> is non-zero, so the fork exits non-zero and the
+Ant target fails.</p>
+
+<p>The harness compares numbers by value <i>and</i> exactness, not
+with <code>equal?</code>.  <code>equal?</code> on inexact numbers
+reaches <code>Double.equals</code>, which distinguishes
+<code>java.lang.Double</code> from <code>gnu.math.DFloNum</code>; a
+correct program returning 22.5 failed that way during bring-up.
+<code>tc-same?</code> is the helper that avoids this trap.</p>
+
+<h3>22.2 Targets</h3>
+
+<table class="grid">
+<thead><tr><th>Target</th><th>Runs</th></tr></thead>
+<tbody>
+<tr><td><code>test-smoke</code></td><td><code>kawa.repl -e "(begin (display (+ 1 2)) (newline))"</code>, checked with an output property and a <code>&lt;fail&gt;</code> condition</td></tr>
+<tr><td><code>test-core</code></td><td><code>tests/core.scm</code></td></tr>
+<tr><td><code>test-objects</code></td><td><code>tests/objects.scm</code></td></tr>
+<tr><td><code>test-libs</code></td><td><code>tests/libs.scm</code></td></tr>
+<tr><td><code>test-manual</code></td><td><code>tests/manual.scm</code></td></tr>
+<tr><td><code>test-syntax</code></td><td><code>tests/syntax.scm</code></td></tr>
+<tr><td><code>test-data</code></td><td><code>tests/data.scm</code></td></tr>
+<tr><td><code>test-java</code></td><td><code>tests/java.scm</code></td></tr>
+<tr><td><code>test-reader</code></td><td><code>tests/reader.scm</code></td></tr>
+<tr><td><code>test-load</code></td><td><code>tests/project/run.scm</code></td></tr>
+<tr><td><code>test-compile</code></td><td><code>Hello.scm</code> compiled with <code>-C -d ${build.tmp}/tests -T Hello</code>, checked for existence, then run</td></tr>
+<tr><td><code>test</code></td><td>all of the above, in the order listed</td></tr>
+</tbody>
+</table>
+
+<p>A <code>run-scheme-test</code> macro forks
+<code>kawa.repl</code> with the test classpath, so the forked JVM sees
+the five ASM jars.  Without that path the fork would fail with
+<code>NoClassDefFoundError: org/objectweb/asm/ClassWriter</code>
+before running a single test.  <code>test-compile</code> is the only target that writes a class file to disk
+and then makes the JVM read, verify and run it as a file; the other
+tests hand emitted bytes to a loader in memory.  The class it compiles
+is written by the writer, then found by <code>Class.forName</code>
+through <code>Shell.runClass</code>.
+<code>test-reader</code> exercises the other direction, parsing real
+and in-memory class files without loading them.</p>
+
+<h3>22.3 What the suite caught</h3>
+
+<ol>
+<li>The harness never called <code>(finish!)</code>, so a run could
+pass without reporting its counts.</li>
+<li><code>define-simple-class</code> fields written with an extra
+layer of parentheses (<code>((count ::int))</code>) produced
+<code>'::' must follow parameter name</code> and
+<code>can't assign to method</code>.</li>
+<li><code>define-alias</code> cannot alias a lambda
+(<code>invalid argument to location</code>); the tests bind a
+procedure instead.</li>
+<li><code>equal?</code> on inexact numbers, as described in 22.1.</li>
+<li><code>string</code> is the character constructor
+(<code>$make$string$</code>), not a concatenator: it casts every
+argument to <code>gnu.text.Char</code> and throws
+<code>ClassCastException</code> on <code>"("</code>.
+<code>string-append</code> returns <code>gnu.lists.IString</code>,
+not <code>java.lang.String</code>, so the checks declare
+<code>::java.lang.CharSequence</code>.</li>
+<li>The compiled array check expected 6; the program sums
+<code>i*2</code> for i in 0..3, which is 12.</li>
+<li>The offset-0 frame bug in 20.6, found by the first run of
+<code>test-libs</code> through <code>std_syntax.syntaxSource</code>.</li>
+</ol>
+
+<h3>22.4 Warnings, and why they are not failures</h3>
+
+<p>Every test file prints <code>warning - no declaration seen for
+check</code> (and for the other harness names).  The harness is
+loaded at run time with <code>(load ...)</code>, so the compiler
+cannot see the declarations while compiling the test file; the
+functions exist when the code runs.  <code>(include-relative ...)</code>
+would make the compiler see them and silence the warnings, but that
+changes how the harness is compiled, and the pass was left as it
+was.  The warnings are compile-time notes; the runs report
+<code>N checks, 0 failures</code>.</p>
+
+<h3>22.5 Limits</h3>
+
+<ul>
+<li><code>tests/reader.scm</code> covers the reader's visible
+behaviour, but not object identity and not the state of
+<code>Type.mapNameToType</code>; B-23/B-24 are therefore recorded in
+21.9 rather than asserted here.</li>
+<li>No matrix over JDK versions or ASM versions; the suite is run
+against JDK 21 and ASM 9.6.  The build's <code>javac.source</code> is
+8, so the emitted classes are version 52 even when the verifier is
+JDK 21's.</li>
+<li>No performance or stress tests; the suite is functional.</li>
+<li><code>test-compile</code> writes into
+<code>${build.tmp}/tests</code> and <code>clean-build</code> removes
+that directory, so a failed compile leaves no stale class behind a
+later pass.</li>
+<li>The suite assumes a clean build in one respect: <code>kawac</code>
+skips a <code>.scm</code> whose <code>.class</code> is newer, so after
+changing compiler code run <code>ant clean</code> (or delete the stale
+<code>kawa/lib/*.class</code> files) before <code>ant test</code>.</li>
+</ul>
+
+<h3>22.6 Adding a test</h3>
+
+<p>Add a <code>.scm</code> file under <code>tests/</code>, load the
+harness with <code>(load "tests/harness.scm")</code> (or a relative
+path from a subdirectory), use <code>check</code>/<code>check-true</code>/
+<code>check-error</code>, end with <code>(finish!)</code>, and add a
+target that calls <code>run-scheme-test</code>.  A file that must
+survive compilation belongs under <code>tests/compile/</code> and gets
+a target like <code>test-compile</code>.  A reader test can use the
+public static entry points; it should assert only what Scheme can
+observe, because the registry is not exposed.</p>
+
+
+<h3>22.7 What the reader test does and does not prove</h3>
+
+<p><code>tests/reader.scm</code> checks 36 behaviours.  The ones that
+are worth knowing when reading a failure:</p>
+
+<ul>
+<li><b>Policy on:</b> the returned type is named
+<code>gnu.kawa.runtime.&lt;original&gt;</code>, not the name in the
+file; the original name remains stable across reads.</li>
+<li><b>Policy off:</b> the returned type keeps the file's name and no
+relocation happens.</li>
+<li><b>Shape collisions:</b> two classes with the same name and the
+same shape get the same name; a different shape gets
+<code>$_1</code>.  The test checks the name, not whether the two reads
+share one object (B-23).</li>
+<li><b>Malformed input:</b> truncation and bad magic produce
+<code>ClassFormatError</code>, not a half-built <code>ClassType</code>.</li>
+<li><b>Raw parse:</b> the returned type has the real members, but the
+test cannot see that a self-referencing descriptor has installed an
+empty placeholder in the registry (B-24).</li>
+</ul>
+
+<p>The test is intentionally a black-box Scheme test.  A Java test that
+calls <code>shapeOf</code>, <code>resolve</code> and
+<code>register</code> directly would couple to private methods and
+would not prove that the public entry point works; the right
+strengthening is a public identity check plus a registry query, which
+is a design change (B-23).</p>
 
 
 <h2 id="appendix-a">Appendix A: complete class index</h2>
 
-<p>One table per package, one row per Java source file.  The row is the
-file stem, which is the public type name for almost every file in this
-tree.  Nested and anonymous classes are not listed; they are
-implementation details of their enclosing file.  Of the 548 Java source
-files, 547 are actual type files; <code>kawa/lib/package-info.java</code>
-is documentation only and has no row.</p>
+<p>One table per package, one row per hand-written Java type file.  The
+row is the file stem, which is the public type name for almost every
+file in this tree.  Nested and anonymous classes are not listed; they
+are implementation details of their enclosing file.  There are 566
+<code>.java</code> files under <code>gnu/</code> and <code>kawa/</code>;
+548 rows are listed because 16 generated <code>*Vector</code> sources,
+<code>kawa/lib/package-info.java</code> (documentation only) and
+<code>kawa/Version.java</code> (generated from
+<code>Version.java.in</code>) are excluded.  The generated vectors
+still appear indirectly as the concrete classes in the table of 7.3.</p>
 
-<h3 id="pkg-gnu-bytecode">gnu.bytecode <span class="small">(60 files)</span></h3>
+<h3 id="pkg-gnu-bytecode">gnu.bytecode <span class="small">(61 files)</span></h3>
 <table class="grid small">
 <thead><tr><th>Type (file stem)</th></tr></thead>
 <tbody>
@@ -1691,6 +2912,7 @@ is documentation only and has no row.</p>
 <tr><td><code>AnnotationEntry</code></td></tr>
 <tr><td><code>ArrayClassLoader</code></td></tr>
 <tr><td><code>ArrayType</code></td></tr>
+<tr><td><code>AsmClassWriter</code></td></tr>
 <tr><td><code>AttrContainer</code></td></tr>
 <tr><td><code>Attribute</code></td></tr>
 <tr><td><code>ClassFileInput</code></td></tr>
@@ -2610,65 +3832,208 @@ this appendix, not in the library.</p>
 
 <h3>C.1 Targets</h3>
 
-<table class="grid">
-<thead><tr><th>Target</th><th>Depends on</th></tr></thead>
-<tbody>
-<tr><td><code>all</code></td><td>&#8212;</td></tr>
-<tr><td><code>default</code></td><td>&#8212;</td></tr>
-<tr><td><code>classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>run</code></td><td>&#8212;</td></tr>
-<tr><td><code>runw</code></td><td>&#8212;</td></tr>
-<tr><td><code>build-settings</code></td><td>&#8212;</td></tr>
-<tr><td><code>build-tools</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java1</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java2</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java4</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java5</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java6</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java7</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java8</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java1</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java2</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java4</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java5</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java6</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java7</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-select-java8</code></td><td>&#8212;</td></tr>
-<tr><td><code>select-java-auto</code></td><td>&#8212;</td></tr>
-<tr><td><code>preprocess</code></td><td>&#8212;</td></tr>
-<tr><td><code>make-char-tables</code></td><td>&#8212;</td></tr>
-<tr><td><code>-make-primvector-source</code></td><td>&#8212;</td></tr>
-<tr><td><code>-maybe-generate-simplevector-files</code></td><td>&#8212;</td></tr>
-<tr><td><code>generate-simplevector-files</code></td><td>&#8212;</td></tr>
-<tr><td><code>kawa.sh</code></td><td>&#8212;</td></tr>
-<tr><td><code>java-classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>lib-scm-classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>slib-scm-classes</code></td><td>&#8212;</td></tr>
-<tr><td><code>script-factory-scheme</code></td><td>&#8212;</td></tr>
-<tr><td><code>jar</code></td><td>&#8212;</td></tr>
-<tr><td><code>kawa.bat</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-build</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-generated-simplevector-files</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-tools</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean-dist</code></td><td>&#8212;</td></tr>
-<tr><td><code>clean</code></td><td>&#8212;</td></tr>
-</tbody></table>
+<p>The authoritative dependency table is 15.1; it is not duplicated here
+because a duplicated target graph goes stale silently.  The names fall
+into five groups:</p>
+
+<ul>
+<li><b>compile:</b> <code>build-settings</code>,
+<code>build-tools</code>, <code>select-java1</code>..
+<code>select-java8</code>, <code>select-java-auto</code>,
+<code>preprocess</code>, <code>make-char-tables</code>,
+<code>generate-simplevector-files</code>, <code>java-classes</code>,
+<code>lib-scm-classes</code>, <code>slib-scm-classes</code>;</li>
+<li><b>assemblies:</b> <code>classes</code>, <code>jar</code>,
+<code>kawa.sh</code>, <code>kawa.bat</code>,
+<code>script-factory-scheme</code>, <code>all</code>, <code>run</code>;</li>
+<li><b>tests:</b> <code>test-init</code>, <code>test-smoke</code>,
+<code>test-core</code>, <code>test-objects</code>, <code>test-libs</code>,
+<code>test-manual</code>, <code>test-syntax</code>, <code>test-data</code>,
+<code>test-java</code>, <code>test-reader</code>, <code>test-load</code>,
+<code>test-compile</code>, <code>test</code>;</li>
+<li><b>clean:</b> <code>clean-build</code>, <code>clean-tools</code>,
+<code>clean-dist</code>,
+<code>clean-generated-simplevector-files</code>, <code>clean</code>;</li>
+<li><b>helpers:</b> <code>build-settings</code>, <code>build-tools</code>,
+<code>-maybe-select-java*</code>,
+<code>-make-primvector-source</code>,
+<code>-maybe-generate-simplevector-files</code>.</li>
+</ul>
+
+<p>A target that writes generated sources must run before the
+<code>javac</code> that consumes them and must be removed by
+<code>clean</code>.  The current graph already does this for the 16
+vector sources and <code>char-tables.iscm</code>.</p>
 
 <h3>C.2 Error catalog</h3>
 
 <table class="grid">
 <thead><tr><th>Message or symptom</th><th>Layer</th><th>What to inspect</th></tr></thead>
 <tbody>
-<tr><td><code>cannot convert literal (of type &lt;null&gt;) to Type path</code></td><td>compiler type check</td><td>the literal argument and the declared parameter type at the reported file:line; a null literal cannot satisfy a non-null path type</td></tr>
-<tr><td><code>unknown language ...</code></td><td>language registry</td><td>the name passed to <code>Language.getInstance</code>; only four Scheme names are registered</td></tr>
-<tr><td><code>ClassNotFoundException</code> in an Ant task</td><td>build</td><td>Ant's task classpath; <code>kawa.jar</code> must be present before the task runs</td></tr>
-<tr><td><code>VerifyError</code> at class load</td><td>bytecode</td><td>stack discipline, branch targets, and stack-map frames in the emitting node; the source line is usually wrong</td></tr>
+<tr><td><code>cannot convert literal (of type &lt;null&gt;) to Type path</code></td><td>compiler type check</td><td>the literal argument and the declared parameter type at the reported file:line; a null literal cannot satisfy a non-null path type (B-21)</td></tr>
+<tr><td><code>unknown language ...</code></td><td>language registry</td><td>the name passed to <code>Language.getInstance</code>; only scheme/r5rs/r6rs/r7rs are registered (B-18)</td></tr>
+<tr><td><code>ClassNotFoundException</code> in an Ant task</td><td>build</td><td>Ant's task classpath; <code>kawa.jar</code> and the ASM jars must be present before the task runs</td></tr>
+<tr><td><code>VerifyError: Expecting a stackmap frame at branch target N</code></td><td>bytecode</td><td>a missing frame at a branch/switch target; in this tree the historical cause was dropping the frame at offset 0 (20.6)</td></tr>
+<tr><td><code>VerifyError: Inconsistent stackmap frames at branch target N</code></td><td>bytecode</td><td>a wrong merge type at a label, or a frame recorded before a type narrowed; inspect <code>Label.setTypes</code> and the node's target</td></tr>
+<tr><td><code>VerifyError: Bad type on operand stack</code></td><td>bytecode</td><td>a node emitted the wrong value type or forgot a coercion; the offset points into the node's code, not at the source expression</td></tr>
+<tr><td><code>VerifyError: Uninitialized object exists on backward branch N</code></td><td>bytecode</td><td>a constructor loop carries <code>new</code>/<code>this</code> before <code>&lt;init&gt;</code>; restructure the constructor</td></tr>
+<tr><td><code>ClassFormatError: ... attribute ... cannot be re-emitted</code></td><td>writer</td><td>a non-zero raw attribute reached <code>rawAttribute</code>; model the attribute or drop it, never copy the body (30)</td></tr>
+<tr><td><code>UnsupportedOperationException: invokedynamic</code></td><td>writer</td><td>Kawa has no BootstrapMethods model; do not emit the instruction (29, 20.9)</td></tr>
+<tr><td><code>MethodTooLargeException</code></td><td>ASM/writer</td><td>a method exceeds 65535 code bytes; split the procedure or reduce the expression</td></tr>
+<tr><td><code>ClassFormatError: Bad magic number</code> / truncation</td><td>reader</td><td>the bytes are not a class file or the stream ended mid-attribute; the reader must fail as <code>ClassFormatError</code>, not return a half-built type</td></tr>
+<tr><td><code>ClassFormatError: cannot allocate a name for ...</code></td><td>reader</td><td>all 999 suffixes are taken; this is a shape-collision flood, not a normal case</td></tr>
 <tr><td><code>SyntaxException</code> with a position</td><td>reader or syntax</td><td>the form at the position; do not catch and discard the <code>SourceError</code></td></tr>
 <tr><td>missing export after import</td><td>module</td><td>the module's <code>export</code> list and the class name actually generated</td></tr>
-<tr><td>stale behavior after edit</td><td>module manager</td><td>file mtime and output class; clean the module or the tree</td></tr>
-<tr><td><code>NumberFormatException</code> from telnet</td><td>entry point</td><td>the port argument; validate before binding</td></tr>
+<tr><td><code>exported but never defined: ...</code></td><td>module</td><td>a name in an export list has no definition; remove the name or add the definition (the trim may have deleted the provider)</td></tr>
+<tr><td>stale behavior after edit</td><td>module manager / build</td><td>file mtime and output class; <code>kawac</code> skips a <code>.scm</code> whose <code>.class</code> is newer, so run <code>ant clean</code></td></tr>
+<tr><td><code>warning - no declaration seen for check</code></td><td>test harness</td><td>expected: the harness is loaded at run time, so the compiler cannot see its declarations; not a failure (22.4)</td></tr>
+<tr><td><code>NoClassDefFoundError: org/objectweb/asm/ClassWriter</code></td><td>runtime classpath</td><td>a fork or a hand-written <code>java -cp</code> lacks the five ASM jars; use <code>lib/kawa.jar</code> or add <code>lib/asm-*.jar</code></td></tr>
+<tr><td><code>package org.jline... does not exist</code></td><td>build</td><td>a JLine class survived the trim; delete it, do not add the dependency back (17)</td></tr>
+<tr><td><code>cannot find symbol</code> for a Kawa class</td><td>build</td><td>the class was removed but an import remains; remove the import or restore the class, never add a stub package</td></tr>
+<tr><td><code>kawa: bad option: --target ...</code></td><td>CLI</td><td><code>--target</code> accepts 6..50 (class file 50..94); the option must precede the action</td></tr>
+<tr><td><code>kawa: bad option: --connect port#</code></td><td>CLI</td><td>the port is not a number; <code>--connect</code> does not accept <code>-</code> (only <code>--server</code> does)</td></tr>
+<tr><td><code>kawa: -w is not available</code></td><td>CLI</td><td>the GUI console was removed; use <code>-s</code></td></tr>
+<tr><td><code>kawa: --servlet is not available</code></td><td>CLI</td><td>servlet support was removed; there is no server-side output mode</td></tr>
+<tr><td><code>NumberFormatException</code> from telnet</td><td>entry point</td><td>the port argument in <code>TelnetRepl</code>; validate before binding</td></tr>
 </tbody>
 </table>
+
+<h2 id="appendix-d">Appendix D: undocumented or easy-to-miss contracts</h2>
+
+<p>This appendix collects behaviour that was present in the source but not
+stated plainly in the earlier chapters.  Most of it is normal design, not
+a defect; each row names the source and, where the test suite pins it, the
+test.  Bugs already in the register keep their B-number; the rest is
+simply a contract that had no paragraph.</p>
+
+<h3>D.1 Class model and class-file reader</h3>
+
+<table class="grid small">
+<thead><tr><th>Behaviour</th><th>Why it is easy to miss</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td><code>ClassType.getInterfaces()</code> returns <b>null</b> for a
+parsed class with zero interfaces.</td><td>Most Java APIs return an empty
+array, so callers assume <code>length == 0</code>.  The reader allocates
+the array only when <code>nInterfaces &gt; 0</code>.</td><td>
+<code>ClassFileInput.readClassInfo</code>; <code>tests/reader.scm</code>
+("reader-interface-count")</td></tr>
+<tr><td><code>getDeclaredMethod(String, int)</code> matches name and
+<b>arity only</b>; two matches throw <code>Error("ambiguous call to
+getDeclaredMethod(...)")</code>.</td><td>The name suggests a normal
+lookup; it is not descriptor-aware.  Use
+<code>getDeclaredMethod(String, Type[])</code> for an exact signature.</td>
+<td><code>ClassType</code> lines 997-1025; no test exercises the
+ambiguous case</td></tr>
+<tr><td>The arity overload adjusts <code>&lt;init&gt;</code> by the
+synthetic outer-link parameter when <code>hasOuterLink()</code> is
+true.</td><td>A constructor with one outer-link slot is still "0 arguments"
+from the Scheme caller's point of view.</td><td><code>ClassType</code>
+<code>needOuterLinkArg</code></td></tr>
+<tr><td><code>ClassTypeWriter</code> is a <b>disassembler</b>, not a
+class-file writer.</td><td>The name and package imply otherwise; the only
+serializer is <code>AsmClassWriter</code>.  <code>CodeAttr.print</code>,
+<code>disAssemble</code>, and <code>dump</code> use it for text.</td>
+<td><code>ClassTypeWriter</code>; <code>CodeAttr</code> print methods</td></tr>
+<tr><td><code>ClassType.setClassfileVersion(int major, int minor)</code>
+packs <code>minor * 0xFFFF</code>, not <code>minor</code> (B-26).</td>
+<td><code>minor = 0</code> hides it; no production caller uses this
+overload.  The one-int setter is the path used by
+<code>Compilation</code> and <code>Record</code>.</td><td>B-26,
+18.3</td></tr>
+<tr><td>The four <code>ClassFileInput.readClassType*</code> entry points
+promise <code>IOException</code>/<code>ClassFormatError</code>; policy
+input wraps ASM <code>RuntimeException</code> as
+<code>ClassFormatError</code>.</td><td>Callers that catch only
+<code>IOException</code> miss malformed bytes; a failed read never returns
+a half-built type.</td><td><code>readClassType(byte[],boolean)</code>;
+<code>tests/reader.scm</code> garbage/empty cases</td></tr>
+<tr><td>From Scheme, the <code>byte[]</code> overload must receive a value
+typed <code>::byte[]</code>; an untyped argument can select the
+<code>(InputStream, boolean)</code> overload and fail the cast at
+run time.</td><td>Kawa's overload resolution is type-driven; the two
+overloads differ by the first parameter only.</td><td>
+<code>tests/reader.scm</code> <code>read-bytes</code> helper</td></tr>
+</tbody>
+</table>
+
+<h3>D.2 Runtime values and library procedures</h3>
+
+<table class="grid small">
+<thead><tr><th>Behaviour</th><th>Why it is easy to miss</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>A keyword is also a symbol: <code>gnu.expr.Keyword</code>
+extends <code>gnu.mapping.Symbol</code>, so <code>(symbol? 'foo:)</code>
+and <code>(keyword? 'foo:)</code> are both true.</td><td>It looks like a
+disjoint type; <code>symbol?</code> alone cannot classify it.</td>
+<td><code>Keyword.java</code>; <code>tests/syntax.scm</code>
+"keyword-predicate"</td></tr>
+<tr><td><code>Char</code> values are weakly interned; ASCII has a static
+array, non-ASCII may be recreated after GC.</td><td><code>eq?</code> on
+equal characters can be true today and false after a collection; use
+<code>char=?</code>.</td><td><code>Char.CharMap</code>; no direct
+test</td></tr>
+<tr><td>A Scheme string is <code>FString</code> over a Java
+<code>char[]</code>; its <code>CharSequence.length()</code> counts UTF-16
+units, while <code>string-length</code> counts code points.</td>
+<td><code>("a\x1F600;")</code> has Scheme length 2 but Java
+<code>.length()</code> 3.  Java code that compares lengths with Scheme
+will disagree.</td><td><code>FString</code>;
+<code>Strings.sizeInCodePoints</code>; <code>tests/data.scm</code>
+"string-length-supplementary"</td></tr>
+<tr><td><code>(string c ...)</code> takes characters;
+<code>(string-append s ...)</code> takes strings and returns
+<code>IString</code>.</td><td>Using <code>string</code> with strings is a
+type error; the compiled-module test comments on exactly this.</td>
+<td><code>tests/compile/Hello.scm</code>; <code>kawa/lib/strings.scm</code></td></tr>
+<tr><td><code>string-trim</code> trims the left end only; use
+<code>string-trim-both</code> for both and
+<code>string-trim-right</code> for the right.</td><td>The unqualified
+name suggests both ends, especially from other SRFI-13 ports.</td>
+<td><code>tests/libs.scm</code> trim-both/trim-right</td></tr>
+<tr><td><code>(values)</code> with zero arguments returns
+<code>#!void</code>, not an empty list; zero values are also
+<code>#!void</code> in a single-value context.</td><td>An empty
+<code>Values</code> object is not the empty list.</td>
+<td><code>tests/core.scm</code> "zero-values"/"zero-values-is-void"</td></tr>
+<tr><td><code>null-environment</code> keeps special forms but no procedure
+bindings.</td><td>It is an R5RS syntax environment, not a copy of the
+interaction environment.</td><td><code>tests/core.scm</code>
+"null-environment-syntax"</td></tr>
+<tr><td><code>exact-&gt;inexact</code> on an exact complex returns
+<code>this</code> (B-25): <code>1+2i</code> stays exact.</td><td>The
+real conversion works, so the complex case surprises.</td>
+<td><code>Complex.toInexact</code>; B-25, 8.1</td></tr>
+<tr><td>On a JDK above 20, <code>IfFeature</code> adds the exact
+<code>java-N</code> feature and then only <code>java-6</code> through
+<code>java-11</code>.</td><td>It is not "all lower versions"; java-12
+through java-20 are absent.</td><td><code>IfFeature</code> static
+initializer; <code>tests/syntax.scm</code> java-6-floor</td></tr>
+</tbody>
+</table>
+
+<h3>D.3 What is still not covered by a test</h3>
+
+<p>The suite is broad but not complete.  These contracts are source-only
+in this tree:</p>
+
+<ul>
+<li><code>getDeclaredMethod(String,int)</code> rejecting an ambiguous
+name/arity pair.  A test would need two overloads with the same arity and
+different parameter types.</li>
+<li><code>getInterfaces()</code> returning <code>null</code> is tested only
+for a generated interface-less class, not for a reflected platform class
+where the method may return <code>noClasses</code> instead.</li>
+<li>B-25 and B-26 have no failing test.  The former is observed in
+<code>exact-&gt;inexact</code>; the latter has no production caller, so
+only a direct Java test could expose it.</li>
+<li><code>Char</code> identity across GC is untestable deterministically;
+the weak-cache behavior is documented, not asserted.</li>
+</ul>
+
+<p>The rule for future work is simple: when a source contract is added
+here, add a test that pins the observable half, and keep the untestable
+half explicit.  Do not turn an incidental implementation detail into an
+API promise just because a test happens to pass.</p>
 
 <div class="note">This manual is generated from the tree, not from upstream
 documentation.  Where it disagrees with the source, the source wins.  The

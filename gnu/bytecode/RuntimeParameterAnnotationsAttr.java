@@ -115,6 +115,13 @@ public class RuntimeParameterAnnotationsAttr extends Attribute
      * Does not include the 6-byte header (for the name_index and the length).*/
     public int getLength() { return dataLength; }
 
+    /** Per-parameter annotation lists.
+     * Exposed for the class-file emitter, which replays them into
+     * {@code MethodVisitor.visitParameterAnnotation}. */
+    List<List<AnnotationEntry>> getParameterEntries() {
+        return parameterEntries;
+    }
+
     public void print(ClassTypeWriter dst) {
         dst.print("Attribute \"");
         dst.print(getName());

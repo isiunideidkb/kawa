@@ -461,7 +461,10 @@ public class InlineCalls extends ExpExpVisitor<Type> {
         for (int i = 0;  i <= last;  i++) {
             exp.exps[i] = visit(exp.exps[i], i < last ? null : required);
         }
-        return exp;
+        // A begin introduced by macro expansion often becomes a single
+        // expression after inlining.  Drop that wrapper here so later
+        // passes and the emitter do not walk an empty sequence shell.
+        return BeginExp.canonicalize(exp);
     }
 
     protected Expression visitCaseExp(CaseExp exp, Type required) {

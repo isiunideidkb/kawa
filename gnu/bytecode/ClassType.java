@@ -32,7 +32,7 @@ public class ClassType extends ObjectType
   }
   public void setClassfileVersion (int major, int minor)
   {
-    classfileFormatVersion = (major & 0xFFFF) * 0x10000 + (minor * 0xFFFF);
+    classfileFormatVersion = (major & 0xFFFF) * 0x10000 + (minor & 0xFFFF);
   }
   public void setClassfileVersion (int code)
   {
@@ -1216,47 +1216,20 @@ public class ClassType extends ObjectType
       }
   }
 
+  /** Write this class to {@code stream} in .class format.
+   *
+   * <p>The class-file serializer lives in {@link AsmClassWriter} and is
+   * implemented with ASM 9.6.  This method only performs the model fixups
+   * (constant-pool indices, label resolution, attribute defaults) and hands
+   * the {@code ClassType} over to the emitter, so the public API is
+   * unchanged: callers still build a {@code ClassType} and still get the
+   * bytes from here, {@link #writeToArray}, or {@link #writeToFile}.
+   */
   public void writeToStream (OutputStream stream)
     throws java.io.IOException
   {
-    java.io.DataOutputStream dstr = new java.io.DataOutputStream (stream);
-    int i;
-
-    doFixups ();
-
-    dstr.writeInt (0xcafebabe);  // magic
-    dstr.writeShort(getClassfileMinorVersion());
-    dstr.writeShort(getClassfileMajorVersion());
-
-    // Write out the constant pool.
-    if (constants == null)
-      dstr.writeShort (1);
-    else
-      constants.write(dstr);
-
-    dstr.writeShort (access_flags);
-    dstr.writeShort (thisClassIndex);
-    dstr.writeShort (superClassIndex);
-    if (interfaceIndexes == null)
-      dstr.writeShort (0);  // interfaces_count
-    else
-      {
-	int interfaces_count = interfaceIndexes.length;
-	dstr.writeShort (interfaces_count);
-	for (i = 0;  i < interfaces_count; i++)
-	  dstr.writeShort (interfaceIndexes[i]);
-      }
-
-    dstr.writeShort (fields_count);
-    for (Field field = fields;  field != null;  field = field.next)
-      field.write (dstr, this);
-
-    dstr.writeShort (methods_count);
-    for (Method method = methods;  method != null;  method = method.next)
-      method.write (dstr, this);
-
-    Attribute.writeAll (this, dstr);
-
+    doFixups();
+    stream.write (AsmClassWriter.write(this));
     flags |= ADD_FIELDS_DONE | ADD_METHODS_DONE | ADD_ENCLOSING_DONE;
   }
 

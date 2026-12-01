@@ -4,15 +4,18 @@
 
   This file is a trimmed version of the original Kawa build.xml.
   All non-Scheme sub-systems (XQuery/Q2, XML, CommonLisp, ECMAScript,
-  JEmacs/ELisp, BRL, Servlet, Android, JavaFX, Swing/AWT views, and the
-  test suite) have been removed from the source tree, so their build
-  targets and properties have been removed here as well.
+  JEmacs/ELisp, BRL, Servlet, Android, JavaFX, Swing/AWT views) have been
+  removed from the source tree, so their build targets and properties have
+  been removed here as well.  The original Java test suite is gone too; a
+  small Scheme test suite now lives in tests/ and is driven by the targets
+  at the end of this file (run "ant test").
 
   Remaining build units:
     java-classes      - the Java core (bytecode/expr/lists/mapping/math/
                         text/kawa.lang/kawa.standard/repl ...)
     lib-scm-classes   - kawa/lib/*.scm  (R7RS + Kawa Scheme library)
     slib-scm-classes  - gnu/kawa/slib/*.scm (SLIB-compatible Scheme library)
+    tests             - Scheme test programs run by kawa.repl (tests/*.scm)
 
   Requires Ant 1.6.3 or later and a JDK (8 or newer).
 -->
@@ -52,6 +55,40 @@
 
   <property name="dist.kawa.jar"    value="${dist.dir}/lib/kawa.jar"/>
 
+  <!--
+    ASM 9.6.
+    gnu.bytecode no longer assembles class files by hand: every class file it
+    writes goes through org.objectweb.asm.  The jars are checked into lib/ so a
+    build works without network access.  They are also merged into kawa.jar
+    (see target "jar"), so the runtime does not need them on the class path
+    separately.
+  -->
+  <property name="asm.lib"           value="${src.dir}/lib"/>
+  <property name="asm.version"       value="9.6"/>
+  <property name="asm.jar"       value="${asm.lib}/asm-${asm.version}.jar"/>
+  <property name="asm.tree.jar"  value="${asm.lib}/asm-tree-${asm.version}.jar"/>
+  <property name="asm.commons.jar"
+            value="${asm.lib}/asm-commons-${asm.version}.jar"/>
+  <property name="asm.analysis.jar"
+            value="${asm.lib}/asm-analysis-${asm.version}.jar"/>
+  <property name="asm.util.jar"  value="${asm.lib}/asm-util-${asm.version}.jar"/>
+
+  <!-- Everything a JVM needs to load classes that call into gnu.bytecode's
+       ASM back end: the compiled classes plus the ASM jars.  Forked JVMs
+       (kawac, kawa.repl, run) use this. -->
+  <path id="kawa.run.classpath">
+    <pathelement location="${build.classes}"/>
+    <fileset dir="${asm.lib}" includes="asm-*.jar"/>
+  </path>
+
+  <path id="asm.classpath">
+    <pathelement location="${asm.jar}"/>
+    <pathelement location="${asm.tree.jar}"/>
+    <pathelement location="${asm.commons.jar}"/>
+    <pathelement location="${asm.analysis.jar}"/>
+    <pathelement location="${asm.util.jar}"/>
+  </path>
+
   <condition property="kawa.shell" value="/bin/bash" else="/bin/sh">
     <available file="/bin/bash"/>
   </condition>
@@ -89,15 +126,11 @@
   </fileset>
 
   <target name="run" depends="classes">
-     <java taskname="kawa" classname="kawa.repl" classpath="${build.classes}" fork="true"/>
-  </target>
-
-  <target name="runw" depends="classes">
-     <java taskname="kawa" fork="true"
-           classname="kawa.repl" classpath="${build.classes}">
-       <arg value="-w"/>
+     <java taskname="kawa" classname="kawa.repl" fork="true">
+       <classpath refid="kawa.run.classpath"/>
      </java>
   </target>
+
 
   <property name="true" value="true"/>
 
@@ -159,11 +192,19 @@
     </javac>
 
     <taskdef name="xcopy"
-             classname="gnu.kawa.ant.XCopy"
-             classpath="${build.tools}"/>
+             classname="gnu.kawa.ant.XCopy">
+      <classpath>
+        <pathelement location="${build.tools}"/>
+        <path refid="asm.classpath"/>
+      </classpath>
+    </taskdef>
     <taskdef name="kawac"
-             classname="gnu.kawa.ant.Kawac"
-             classpath="${build.tools}"/>
+             classname="gnu.kawa.ant.Kawac">
+      <classpath>
+        <pathelement location="${build.tools}"/>
+        <path refid="asm.classpath"/>
+      </classpath>
+    </taskdef>
   </target>
 
   <available property="has-java2" classname="java.lang.ThreadLocal"/>
@@ -304,7 +345,7 @@
 
   <target name="make-char-tables" depends="java-classes">
       <java classname="kawa.repl" output="${src.dir}/gnu/kawa/slib/char-tables.iscm" fork="true">
-          <classpath location="${build.classes}"/>
+          <classpath refid="kawa.run.classpath"/>
           <arg value="${src.dir}/gnu/kawa/util/generate-charsets.scm"/>
       </java>
   </target>
@@ -435,9 +476,21 @@
      remain after removing XQuery/XML, CommonLisp, ECMAScript, JEmacs,
      BRL, Servlet, Android, JavaFX and Swing/AWT view packages.
   -->
+  <!--
+    javac's srcdir is a path list, so the separator is ':' on Unix and ';' on
+    Windows.  Use the platform separator instead of a hard-coded colon, and
+    collapse to one entry when the preprocessed tree is the source tree (the
+    default), which would otherwise name the same directory twice.
+  -->
+  <condition property="javac.srcdir" value="${src.dir}">
+    <equals arg1="${build.preprocessed}" arg2="${src.dir}"/>
+  </condition>
+  <property name="javac.srcdir"
+            value="${build.preprocessed}${path.separator}${src.dir}"/>
+
   <target name="java-classes" depends="preprocess,generate-simplevector-files">
     <mkdir dir="${build.classes}"/>
-    <javac srcdir="${build.preprocessed}:${src.dir}"
+    <javac srcdir="${javac.srcdir}"
            destdir="${build.classes}"
            debug="${debug}"
            deprecation="${deprecation}"
@@ -445,6 +498,7 @@
            encoding="${javac.encoding}"
            source="${javac.source}"
            target="${javac.target}"
+           classpathref="asm.classpath"
 	   includeantruntime="false">
       <compilerarg value="-Xlint:-options"/>
       <include name="gnu/bytecode/"/>
@@ -477,6 +531,7 @@
           depends="java-classes">
     <kawac failonerror="true" destdir="${build.classes}"
 	   prefix="kawa.lib." modulestatic="run" language="scheme">
+      <classpath refid="kawa.run.classpath"/>
       <arg line="--warn-undefined-variable --warn-unknown-member --warn-as-error"/>
       <filelist dir="${src.dir}/kawa/lib">
         <file name="prim_imports.scm"/>
@@ -537,6 +592,7 @@
     </kawac>
     <kawac failonerror="true" destdir="${build.classes}"
 	   prefix="kawa.lib." modulestatic="run" language="scheme">
+      <classpath refid="kawa.run.classpath"/>
       <arg line="--warn-undefined-variable --warn-unknown-member --warn-as-error"/>
       <filelist dir="${src.dir}/kawa/lib">
         <file name="enums.scm"/>
@@ -554,6 +610,7 @@
     </kawac>
     <kawac failonerror="true" destdir="${build.classes}"
 	   prefix="kawa.lib." modulestatic="run" language="scheme">
+      <classpath refid="kawa.run.classpath"/>
       <arg line="--warn-undefined-variable --warn-unknown-member --warn-as-error"/>
       <filelist dir="${src.dir}/kawa/lib">
         <file name="kawa/quaternions.scm"/>
@@ -571,6 +628,7 @@
     <kawac failonerror="true" destdir="${build.classes}"
 	   prefix="gnu.kawa.slib." modulestatic="run"
 	   language="scheme">
+      <classpath refid="kawa.run.classpath"/>
       <filelist dir="${src.dir}/gnu/kawa/slib">
         <file name="readtable.scm"/>
         <file name="srfi1.scm"/>
@@ -612,6 +670,16 @@
       <fileset dir="${build.classes}">
         <include name="META-INF/services/*"/>
       </fileset>
+      <!--
+        ASM 9.6 is shaded into kawa.jar: gnu.bytecode's emitter needs it at
+        run time, and Kawa is normally launched from this one jar.
+        module-info.class is deliberately left out.
+      -->
+      <zipfileset src="${asm.jar}"        includes="org/objectweb/asm/**"/>
+      <zipfileset src="${asm.tree.jar}"   includes="org/objectweb/asm/**"/>
+      <zipfileset src="${asm.commons.jar}" includes="org/objectweb/asm/**"/>
+      <zipfileset src="${asm.analysis.jar}" includes="org/objectweb/asm/**"/>
+      <zipfileset src="${asm.util.jar}"   includes="org/objectweb/asm/**"/>
     </jar>
   </target>
 
@@ -624,6 +692,154 @@
     </copy>
   </target>
 
+  <!-- ==================================================================
+       Scheme test suite.
+
+       The tests are Scheme programs under tests/; each is compiled and run
+       by kawa.repl in a fork, with the same class path the interpreter
+       uses (kawa.run.classpath).  A test file prints one line per check
+       and finishes with (finish!), which raises a Scheme error if any
+       check failed; in batch mode an uncaught error makes kawa.repl exit
+       with a non-zero status (USER-MANUAL 3.5), so failonerror="true" on
+       the java task turns that into a build failure.
+
+       Targets are split by area so a failure can be narrowed down:
+         test-smoke    - command line only: -e prints the expected value
+         test-core     - tests/core.scm    core Scheme semantics
+         test-objects  - tests/objects.scm class emission from Scheme
+         test-libs     - tests/libs.scm    kawa/lib procedures
+         test-manual   - tests/manual.scm  forms documented in the manuals
+         test-syntax   - tests/syntax.scm  lexical syntax, macros, imports
+         test-data     - tests/data.scm    numbers, strings, data structures
+         test-java     - tests/java.scm    Java interoperability
+         test-reader   - tests/reader.scm  gnu.bytecode.ClassFileInput
+         test-meta     - tests/meta.scm    meta-circular evaluation
+         test-cli      - tests/cli.scm     command line options and exit status
+         test-load     - tests/project/    five files loaded with (load ...)
+         test-compile  - compile a script to .class, then run the class
+         test          - all of the above
+       ================================================================== -->
+
+  <property name="test.dir" value="${src.dir}/tests"/>
+  <property name="test.tmp" value="${build.tmp}/tests"/>
+
+  <target name="test-init">
+    <mkdir dir="${test.tmp}"/>
+  </target>
+
+  <!-- Run one test program.  dir="." keeps (load "tests/....scm") working. -->
+  <macrodef name="run-scheme-test">
+    <attribute name="file"/>
+    <sequential>
+      <java classname="kawa.repl" fork="true" failonerror="true"
+            dir="${basedir}" taskname="kawa-test">
+        <classpath refid="kawa.run.classpath"/>
+        <arg value="@{file}"/>
+      </java>
+    </sequential>
+  </macrodef>
+
+  <target name="test-smoke" depends="classes">
+    <java classname="kawa.repl" fork="true" failonerror="true"
+          dir="${basedir}" taskname="kawa-smoke"
+          outputproperty="test.smoke.out">
+      <classpath refid="kawa.run.classpath"/>
+      <arg value="-e"/>
+      <arg value="(begin (display (+ 1 2)) (newline))"/>
+    </java>
+    <fail message="test-smoke: expected output 3, got '${test.smoke.out}'">
+      <condition>
+        <not>
+          <matches pattern="\s*3\s*" string="${test.smoke.out}"/>
+        </not>
+      </condition>
+    </fail>
+  </target>
+
+  <target name="test-core" depends="classes">
+    <run-scheme-test file="${test.dir}/core.scm"/>
+  </target>
+
+  <target name="test-objects" depends="classes">
+    <run-scheme-test file="${test.dir}/objects.scm"/>
+  </target>
+
+  <target name="test-libs" depends="classes">
+    <run-scheme-test file="${test.dir}/libs.scm"/>
+  </target>
+
+  <target name="test-manual" depends="classes">
+    <run-scheme-test file="${test.dir}/manual.scm"/>
+  </target>
+
+  <target name="test-syntax" depends="classes">
+    <run-scheme-test file="${test.dir}/syntax.scm"/>
+  </target>
+
+  <target name="test-data" depends="classes">
+    <run-scheme-test file="${test.dir}/data.scm"/>
+  </target>
+
+  <target name="test-java" depends="classes">
+    <run-scheme-test file="${test.dir}/java.scm"/>
+  </target>
+
+  <target name="test-reader" depends="classes">
+    <run-scheme-test file="${test.dir}/reader.scm"/>
+  </target>
+
+  <target name="test-meta" depends="classes">
+    <run-scheme-test file="${test.dir}/meta.scm"/>
+  </target>
+
+  <target name="test-cli" depends="classes, test-init">
+    <run-scheme-test file="${test.dir}/cli.scm"/>
+  </target>
+
+  <target name="test-load" depends="classes">
+    <run-scheme-test file="${test.dir}/project/run.scm"/>
+  </target>
+
+  <!--
+    Compile a script to a real .class file, then run it as a class.
+    Step 1 writes ${test.tmp}/Hello.class through AsmClassWriter; step 2
+    makes the JVM read, verify, and evaluate that class file, which is the
+    only end-to-end check of the emitted bytes as a file rather than as
+    bytes handed to a class loader in memory.
+  -->
+  <target name="test-compile" depends="classes, test-init">
+    <delete file="${test.tmp}/Hello.class"/>
+    <copy file="${test.dir}/compile/Hello.scm"
+          tofile="${test.tmp}/Hello.scm"/>
+    <java classname="kawa.repl" fork="true" failonerror="true"
+          dir="${basedir}" taskname="kawa-compile">
+      <classpath refid="kawa.run.classpath"/>
+      <arg value="-d"/>
+      <arg value="${test.tmp}"/>
+      <arg value="-T"/>
+      <arg value="Hello"/>
+      <arg value="-C"/>
+      <arg value="${test.tmp}/Hello.scm"/>
+    </java>
+    <available file="${test.tmp}/Hello.class"
+               property="test.compile.class.present"/>
+    <fail unless="test.compile.class.present"
+          message="test-compile: ${test.tmp}/Hello.class was not written"/>
+    <java classname="kawa.repl" fork="true" failonerror="true"
+          dir="${basedir}" taskname="kawa-run-compiled">
+      <classpath>
+        <pathelement location="${test.tmp}"/>
+        <path refid="kawa.run.classpath"/>
+      </classpath>
+      <arg value="Hello"/>
+    </java>
+  </target>
+
+  <target name="test"
+          depends="test-smoke, test-core, test-objects, test-libs,
+                   test-manual, test-syntax, test-data, test-java,
+                   test-reader, test-meta, test-cli, test-load, test-compile"/>
+
   <target name="clean-build">
     <delete>
        <fileset refid="build.classes"/>
@@ -632,6 +848,7 @@
        <fileset file="bin/kawa.sh"/>
     </delete>
     <delete dir="META-INF"/>
+    <delete dir="${test.tmp}"/>
   </target>
 
   <target name="clean-generated-simplevector-files">
@@ -665,6 +882,17 @@
     <delete file="${dist.kawa.jar}"/>
   </target>
 
-  <target name="clean" depends="clean-build, clean-tools, clean-dist"/>
+  <!--
+    clean-generated-simplevector-files removes the gnu/lists/*Vector.java
+    sources that generate-simplevector-files derives from PrimVector.template.
+    They are not tracked in git, and leaving them behind makes a rebuild skip
+    the generation step, so a change to the template or to PreProcess would be
+    silently ignored.  char-tables.iscm is generated as well, but it is a
+    tracked file and make-char-tables regenerates it on every build, so clean
+    leaves it alone.
+  -->
+  <target name="clean"
+          depends="clean-build, clean-tools, clean-dist,
+                   clean-generated-simplevector-files"/>
 
 </project>

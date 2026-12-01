@@ -264,10 +264,19 @@ public class FString extends AbstractCharVector<Char>
 
   public FString copy (int start, int end)
   {
-    char[] copy = new char[end-start];
-    char[] src = data; // Move to local to help optimizer.
-    for (int i = start;  i < end;  i++)
-      copy[i-start] = src[i];
+    int len = end - start;
+    char[] copy = new char[len];
+    // The overwhelmingly common FString has no gap and no sub-range
+    // offset; copy it in one bulk operation.  The general path keeps the
+    // old logical-index behaviour.
+    if (isVerySimple())
+      System.arraycopy(data, start, copy, 0, len);
+    else
+      {
+        char[] src = data; // Move to local to help optimizer.
+        for (int i = start;  i < end;  i++)
+          copy[i-start] = src[i];
+      }
     return new FString(copy);
   }
 

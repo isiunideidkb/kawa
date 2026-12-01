@@ -524,6 +524,14 @@ public class ClassExp extends LambdaExp
                 Declaration childDecl = child.nameDecl;
                 if (childDecl != null)
                     childDecl.compileAnnotations(comp.method, ElementType.METHOD);
+                // A method with optional/rest arguments has forwarding-stub
+                // methods declared by addMethodFor (one per arity) plus the
+                // real body.  compileAsMethod fills those stubs when the
+                // method is an ordinary function; a class method is compiled
+                // here, so emit the stubs explicitly or the generated class
+                // will contain stub MethodInfos with no Code attribute
+                // (ClassFormatError "Absent Code attribute").
+                child.compileClassMethodStubs(comp);
                 comp.curClass = instanceType;
                 comp.curLambda = child;
                 comp.method.initCode();

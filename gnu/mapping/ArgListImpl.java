@@ -189,8 +189,11 @@ public class ArgListImpl implements ArgList, ArgListBuilder {
         int k0 = args.firstKeyword();
         int nk = args.numKeywords();
         ensureSpace(count+sz);
-        if (args instanceof ArgListImpl) {
-            // FIXME optimize
+        if (args instanceof ArgListImpl && nk == 0 && numKeywords == 0) {
+            ArgListImpl impl = (ArgListImpl) args;
+            System.arraycopy(impl.values, 0, values, count, sz);
+            count += sz;
+            return;
         }
         for (int i = 0; i < sz; i++) {
             Object a = args.getArgAsObject(i);

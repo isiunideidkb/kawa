@@ -30,6 +30,16 @@ VIII.   How to build and where it stops
   X.    What to do if the build stops again
  XI.    Second pass: robustness review (2026-11-30)
 XII.    Retired top-level documents (2026-11-30)
+XIII.   XHTML manuals (2026-11-30)
+ XIV.   Class-file writing through ASM 9.6 (2026-12-01)
+  XV.   Class-file reading: the runtime namespace (2026-12-01)
+ XVI.   Test suite and Ant targets (2026-12-01)
+XVII.   Documentation completion and the BYTECODE paper (2026-12-01)
+ XVIII. Third robustness pass: register items and a reader race
+        (2026-12-01)
+  XIX.   Expanded test suite from the manuals (2026-12-01)
+   XX.   Final pass: front end, Java interop, ERRATA (2026-12-01)
+  XXI.   Optional arguments in class methods (2026-12-02)
 
 
 I. WHAT THIS TREE IS
@@ -514,6 +524,624 @@ prose.
   * No Java or Scheme source changed for this documentation pass.  The
     only build-relevant fact is that .html and .old are not read by
     build.xml, so packaging is unaffected.
+
+XIV. CLASS-FILE WRITING THROUGH ASM 9.6 (2026-12-01)
+===================================================
+
+The bytecode back end used to serialise class files itself: ClassType
+and CodeAttr assembled the constant pool, the Code attribute, branch
+offsets and the StackMapTable bytes in Kawa's own code, and wrote them
+with a DataOutputStream.  That writer is now a translator: it replays the
+same model into ASM's ClassWriter, which owns the pool, the offsets, the
+attribute framing and the frame encoding.  The public API of
+gnu.bytecode did not change; no client of the library had to be touched.
+
+  * lib/asm-9.6.jar, lib/asm-tree-9.6.jar, lib/asm-commons-9.6.jar,
+    lib/asm-analysis-9.6.jar, lib/asm-util-9.6.jar: added, unmodified,
+    from Maven Central (org.ow2.asm, version 9.6).  Build-time only; the
+    tree still needs no network after it is unpacked.
+
+  * lib/ASM-LICENSE.txt: the BSD-3-Clause notice for those five jars,
+    reproduced because the license requires it when the binaries are
+    redistributed.  The jars themselves are unmodified.
+
+  * .gitignore: five `!lib/asm-*.jar` exceptions after the existing
+    `lib/*.jar` rule.  Without them a checkout would lose the jars the
+    build now requires, and `git status` would show them as ignored.
+
+  * build.xml: `asm.lib`, `asm.version=9.6`, and the five jar properties
+    next to the existing library properties; a `asm.classpath` path for
+    the compile, and `kawa.run.classpath` = build classes + the five jars
+    for every forked `kawa.repl` (the compiler runs in its own JVM, so it
+    does not inherit Ant's classloader).  The jar target shadows
+    `org/objectweb/asm/**` from the five jars into lib/kawa.jar, so the
+    single-jar launcher keeps working.
+
+  * build.properties: the same two properties, documented and commented
+    out, so a builder can point at another ASM version without editing
+    build.xml.
+
+  * gnu/bytecode/AsmClassWriter.java (new, about 1740 lines): package
+    private, final, no instances, one entry point `write(ClassType)`
+    returning the class-file bytes.  It visits header, source,
+    enclosing method, class annotations, inner classes, fields and
+    methods in ClassVisitor order, and delegates the method body to an
+    internal CodeTranslator that decodes Kawa's instruction bytes and
+    replays them through a MethodVisitor.  Every opcode 0x00-0xC9 is
+    decoded, including the wide forms, goto_w/jsr_w and both switch
+    instructions.
+
+  * gnu/bytecode/ClassType.java: writeToStream now runs doFixups() and
+    then `stream.write(AsmClassWriter.write(this))`; writeToArray and
+    writeToFile go through it.  The ADD_FIELDS_DONE/ADD_METHODS_DONE/
+    ADD_ENCLOSING_DONE flags are set after the write, so a second call
+    does not duplicate members.
+
+  * gnu/bytecode/RuntimeParameterAnnotationsAttr.java: package-private
+    `getParameterEntries()` added, so the writer can read the annotation
+    entries directly instead of reflecting into the private list.
+
+  * Frames are not recomputed.  `new ClassWriter(0)` is used, and every
+    frame CodeAttr recorded is decoded from StackMapTableAttr (JVMS
+    4.7.4) and visited back in compressed form (F_SAME, F_SAME1,
+    F_APPEND, F_CHOP, F_FULL).  COMPUTE_FRAMES was tried and rejected:
+    it has to guess the super classes of classes generated in the same
+    compilation, and a guess that is too wide (Object) is refused by the
+    verifier at the use site.  COMPUTE_MAXS was rejected too: it would
+    hide a wrong max_stack in CodeAttr instead of reporting it.
+
+  * The frame at offset 0 is kept.  A `goto` back to offset 0 makes it a
+    branch target, and a translator that treats offset 0 as "the implicit
+    parameter frame" writes a class that fails to load with "Expecting a
+    stackmap frame at branch target 0".  That failure was observed during
+    bring-up (kawa/standard/syntax.scm's syntaxSource) and fixed by
+    keeping the entry and emitting it as F_SAME when its locals equal the
+    descriptor frame.
+
+  * Stack depth and local count are passed through unchanged, with
+    `mv.visitMaxs(code.getMaxStack(), code.getMaxLocals())` at the end of
+    the body.  CodeAttr remains the only place that computes them.
+
+XV. CLASS-FILE READING: THE RUNTIME NAMESPACE (2026-12-01)
+=========================================================
+
+ClassFileInput used to read a .class file straight into a ClassType under
+the name written in the file.  Two descriptions of the same name could
+then collide in the type registry, and a class that also existed in the
+running JVM could shadow the platform class.  The reading path now files
+everything it reads under a private namespace and resolves duplicates by
+content.
+
+  * gnu/bytecode/ClassFileInput.java: readClassType rewritten around
+    ASM's ClassReader plus the new policy.  Constants:
+    RUNTIME_NAMESPACE = "gnu.kawa.runtime",
+    RUNTIME_NAMESPACE_INTERNAL = "gnu/kawa/runtime",
+    COLLISION_SUFFIX = "$_", MAX_COLLISION_INDEX = 999,
+    PLATFORM_PREFIXES (java/, javax/, jdk/, sun/, com/sun/, org/w3c/,
+    org/xml/, org/objectweb/asm/, and the namespace itself).
+
+  * Read path: ClassReader -> isPlatformName (never relocate) ->
+    shapeOf (fingerprint of access bits, super types, interfaces, field
+    and method name/descriptor sets) -> resolve (namespace name, or
+    name$_1..$_999) -> ClassRemapper rewrites the whole file to the new
+    name -> parse with Kawa's own reader -> register in Type.mapNameToType.
+
+  * Same shape, same class: an identical shape under the same name is
+    reused, and the freshly read bytes are dropped.  A different shape
+    under a taken name gets the next `$_N`.  The fingerprint canonicalises
+    the class's own name to `<self>`, so a copy renamed `$_1` on one read
+    and `$_2` on the next is still recognised as the same class.
+
+  * SHAPE_ACCESS_MASK covers public, final, interface, abstract,
+    annotation and enum - the bits whose numeric values the class file
+    and java.lang.reflect.Modifier share, so a loaded class and a read
+    class can be compared.  ACC_SYNTHETIC is deliberately excluded:
+    Class.getModifiers() does not promise to report it on JDK 21.
+
+  * readClassType(InputStream, boolean) and readClassType(byte[],
+    boolean) expose `relocate = false` for callers that must introspect a
+    class that also exists in the JVM under its own name;
+    readClassTypeRaw(byte[]) parses without the policy and without
+    registration.
+
+  * Scope limit: only the reading path relocates.  ArrayClassLoader and
+    ZipLoader keep defining generated classes under their own names,
+    because the compiler's module identity depends on class name ==
+    module name.  Renaming there would break module loading, not fix it.
+
+  * Known caveat: a reference to a class not yet read is rewritten to the
+    unsuffixed namespace name.  If that class later collides and becomes
+    `$_1`, the earlier reference still names the unsuffixed one.  With no
+    collisions - the normal case - the mapping is stable.
+
+  * readClassType has no caller in this tree; the five ASM jars make it
+    compile, and the tests README records the gap rather than claiming
+    coverage that does not exist.
+
+  * invokedynamic and non-empty unknown attributes are refused by the
+    writer with UnsupportedOperationException and ClassFormatError
+    respectively.  Both are deliberate: Kawa has no bootstrap-method
+    model, and a raw attribute body embeds constant-pool indices that
+    would point at unrelated entries in ASM's pool.  Details in BYTECODE
+    sections 19 and 20.
+
+XVI. TEST SUITE AND ANT TARGETS (2026-12-01)
+===========================================
+
+There was no test suite in this tree.  Eleven Scheme files and a README
+were added under tests/, and build.xml grew eight targets that run them
+through the built kawa.repl.
+
+  * tests/harness.scm: check, check-true, check-error, finish!, and
+    tc-same? - the comparison used by check.  Numbers are compared by
+    value and exactness, not by equals(): equal? on inexact numbers goes
+    through Double.equals, which distinguishes java.lang.Double from
+    gnu.math.DFloNum and made (check 22.5 (double-field)) fail for a
+    correct program.
+
+  * tests/core.scm (56 checks): arithmetic, exactness, lists, strings,
+    vectors, characters, control, and the reader.
+  * tests/objects.scm (19 checks): define-simple-class, interfaces,
+    constructors, fields, static methods, inner and anonymous classes.
+  * tests/libs.scm (36 checks): the Scheme library surface - lists,
+    vectors, strings, sorting, hash tables, ports.
+  * tests/manual.scm (19 checks): the forms the user manual documents,
+    used as executable examples.
+  * tests/project/{util,queue,matrix,main,run}.scm (12 checks): a small
+    multi-file project compiled and loaded the way a user would.
+  * tests/compile/Hello.scm (5 checks): a self-checking program that is
+    compiled to a class file, then loaded and run by kawa.repl - the only
+    test that exercises AsmClassWriter end to end.
+  * tests/README.md: layout, targets, the USER-MANUAL chapter each file
+    maps to, and the limits (no reading-path coverage; the warnings
+    below).
+
+  * build.xml: test-smoke (a -e one-liner with an output property and a
+    <fail> condition), test-core, test-objects, test-libs, test-manual,
+    test-load, test-compile, and the aggregate test.  A run-scheme-test
+    macro forks kawa.repl with kawa.run.classpath, so the forked JVM sees
+    the ASM jars.  test-compile compiles Hello.scm with -C into
+    ${build.tmp}/tests, checks the class file exists, and runs it.
+
+  * Failures found and fixed while wiring the suite: a missing (finish!)
+    in the harness (the counter never reported); double-parenthesised
+    define-simple-class fields; define-alias used on a lambda; the
+    equal? on inexact numbers above; `string` used as a concatenator
+    (it is the character constructor $make$string$, and string-append
+    returns gnu.lists.IString, not java.lang.String - the checks use
+    ::java.lang.CharSequence); and a wrong expected value for the
+    compiled array check (the program sums i*2 for i in 0..3, which is
+    12, not 6).
+
+  * Result on the author's JDK 21 + ant: test-core 56/56, test-objects
+    19/19, test-manual 19/19, test-load 12/12, and test-libs with no
+    failures.  test-compile stopped at the wrong array expectation above;
+    with 12 its five checks match what the program computes (0+2+4+6),
+    and the run that follows loads the class the writer produced.  The
+    per-file "no declaration seen for check" warnings are compile-time
+    warnings about the runtime (load ...) in the harness; they are not
+    failures.  Replacing (load ...) with (include-relative ...) would
+    silence them, but that changes how the harness is compiled and was
+    left undone.
+
+XVII. DOCUMENTATION COMPLETION AND THE BYTECODE PAPER (2026-12-01)
+==================================================================
+
+The two HTML manuals were written before the ASM rewrite and had drifted,
+and there was no document for the class-file layer at all.  This pass
+completes both manuals, adds a plain-text paper on bytecode, and records
+the ASM work above.
+
+  * BYTECODE (new, plain text, not HTML): the class-file format field by
+    field; the constant pool and its tags; members and descriptors;
+    attributes and the Code attribute; the instruction set as this tree
+    uses it; branch, switch and wide encodings; the exception table;
+    verification before and after class file version 50; verification
+    types, frames and the compressed frame encoding of JVMS 4.7.4; how
+    CodeAttr computes frames; how AsmClassWriter replays instructions,
+    frames and attributes; what the writer refuses and why; how
+    ClassFileInput reads a class and why the namespace exists; worked
+    examples; a VerifyError catalogue; the invariants a patch must not
+    break; limits; and how to inspect what was written.  It is plain text
+    so it can be read next to the source and quoted in patches.
+
+  * INTERNAL-MANUAL.html chapter 3 (gnu.bytecode) corrected: the pipeline
+    is no longer "compute stack maps, build attributes, serialize with
+    DataOutputStream"; it is "CodeAttr assembles and records frames,
+    AsmClassWriter replays into ASM, ClassWriter emits the file".  The
+    invariant that the compiler must call setStackMapTable or let Method
+    compute frames is replaced by the rule that CodeAttr records a frame
+    at every branch target and handler and the writer must visit all of
+    them.  The claim that ClassType.readClassType is the compiler's import
+    path is corrected: ordinary imports go through Type.lookupType and
+    the platform loader, readClassType has no in-tree caller, and the
+    classic ClassFileInput constructor is used by dump, ListCodeSize and
+    PrimProcedure.
+
+  * INTERNAL-MANUAL.html chapters 20-22 added: the class-file writer
+    (translator structure, opcode coverage, frame replay, attribute
+    policy, the two refusals), the class-file reader (policy, shape,
+    collision rule, platform names, scope limits), and the test harness
+    (files, targets, what each covers, what it does not).
+
+  * USER-MANUAL.html chapters 21-22 added: building and testing with the
+    ASM jars (what is in lib/, what the build targets do, what the test
+    output means, including the warnings), and using compiled classes and
+    the class-file tools (what kawa.repl -C produces, how to run it, how
+    to inspect it, and what the reader namespace means when a program
+    reads a class file directly).
+
+  * USER-MANUAL.html sections 2.1, 2.2, 2.3, 2.4 and 19 updated: the
+    five jars and tests/ are now part of the tree at a glance, `ant test`
+    is a documented command, the test targets appear in the target graph,
+    and BYTECODE is listed with the current documents.
+
+  * Both tables of contents extended; the chapter numbering continues the
+    existing sequence (INTERNAL 1-19 plus 20-22, USER 1-20 plus 21-22),
+    and the appendices keep their letters.
+
+  * No Java or Scheme source changed for this documentation pass.  The
+    only build-relevant fact is that BYTECODE, the .html files and the
+    .old snapshots are not read by build.xml, so packaging is unaffected.
+
+  * A final source-level verification pass checked the prose against
+    CodeAttr, Label, StackMapTableAttr, AsmClassWriter and
+    ClassFileInput.  It corrected the description of frame computation
+    (CodeAttr snapshots its type state into labels while emitting and
+    merges at label definitions; it does not re-walk the finished code),
+    the invokeinterface operand handling (the count byte is dropped, not
+    checked, and ASM recomputes it), the CodeAttr field names, and the
+    parameter-annotation count call.  It also corrected the claim that
+    the compiler reads imports through ClassFileInput: readClassType has
+    no in-tree caller, while the classic constructor is used by dump,
+    ListCodeSize and PrimProcedure's disassembly.  Finally it aligned the
+    documented test counts with the suite: Hello.scm has five checks, not
+    six, and the class index has 548 type files out of 549 sources.  `ant classes`
+    and `ant test` were rerun on JDK 21 after the pass: build successful,
+    all suites pass (56/56, 19/19, 36/36, 19/19, 12/12, 5 compiled
+    checks).
+
+
+XVIII. THIRD ROBUSTNESS PASS: REGISTER ITEMS AND A READER RACE
+=============================================================
+
+This pass turns the open register entries in INTERNAL-MANUAL.html 18.3
+into behaviour where the fix was local and testable, and records why the
+remaining entries need a decision instead.  No new dependency, no new
+source file, no test outside tests/: the whole build still runs from the
+checked-in tree on JDK 21.
+
+ * kawa/Telnet.java (main): validate the port argument.  A non-numeric
+   port used to throw NumberFormatException with a stack trace, and an
+   out-of-range port reached java.net.Socket.  Both now print one line
+   and exit with status -1.  (B-13)
+
+ * gnu/kawa/io/FilePath.java (valueOf(String), valueOf(URI),
+   fileFromUri): an opaque file: URI such as "file:foo" has no path, and
+   new File(URI) rejects it with an IllegalArgumentException whose text
+   belongs to the JDK, not to Kawa.  Both entry points now go through
+   fileFromUri, which rejects an opaque URI or a non-file scheme with a
+   RuntimeException naming the URI.  A hierarchical file: URI is
+   unchanged.  (B-14)
+
+ * gnu/kawa/io/CharArrayInPort.java: a string-backed port (the normal
+   case for open-input-string, since a Scheme string is an FString) is
+   read through fragments returned by getSegment.  mark() recorded a
+   buffer offset, but fill() later moved to another fragment, so reset()
+   could restore a position inside the gap, or read characters that were
+   never part of the port.  mark() now also records the string element
+   index (limitIndex - (limit - pos)); reset() rewinds limitIndex and
+   clears pos/limit so the next fill() restarts at the mark.  (B-12)
+
+ * gnu/mapping/CallContext.java (getRestPlainList): remove the
+   if (false) branch that called matchError and document that the method
+   copies every remaining argument, keywords included.  (B-11)
+
+ * kawa/repl.java: stop advertising removed features.  printOptions no
+   longer lists -w or --servlet; -w and --servlet now print "not
+   available ..." and exit instead of running a reflection lookup; the
+   no-console fallback finally reports why it could not start a console
+   instead of returning from main silently.  --applet remains, because
+   it sets Language.PARSE_FOR_APPLET, which the compiler still honours.
+   (B-06, B-20)
+
+ * build.xml: build javac's srcdir from ${path.separator} instead of a
+   literal colon, and collapse it to ${src.dir} when the preprocessed
+   tree is the source tree, so the default build does not name one
+   directory twice.  Remove the runw target, which only existed to pass
+   -w.  Make clean depend on clean-generated-simplevector-files, so the
+   generated gnu/lists/*Vector.java files do not survive a clean and
+   silently skip regeneration.  (B-15, B-16, B-06)
+
+ * gnu/bytecode/ClassFileInput.java: close a race in the new reader.
+   Two threads reading the same class could both call resolve(), each
+   observe a name allocated to their (identical) shape but not yet
+   registered, and the second one would then allocate $_1: one class,
+   two names.  lookup() now returns an allocated name even while the
+   class is still unregistered, and register() is synchronized on the
+   same monitor as resolve(), so the check-then-act is atomic.  The
+   ordering caveat documented at the top of the class is unchanged.
+   (B-22, new)
+
+ * tests/core.scm: add string-port-mark-across-gap, which deletes a
+   range from a string to create a gap, marks the port after the first
+   character, reads across the gap, resets, and requires the same
+   characters again.  It fails on the previous reset().
+   tests/manual.scm: add manual-filepath-bad-uri (an opaque file: URI
+   raises an error) and manual-filepath-uri (a hierarchical one still
+   parses to the same path).
+
+ * INTERNAL-MANUAL.html: register rows B-06, B-11 through B-16 and B-20
+   marked fixed with what changed and which test covers it; B-10's
+   analysis corrected (the Printable protocol has no readable flag, and
+   Scheme output goes through DisplayFormat.writeValues, not
+   Values.print); new row B-22; 19.1 statuses updated; the runw entries
+   and the -w/--servlet option rows removed or rewritten in both
+   manuals.
+
+ * Verification: ant clean, ant, and ant test were rerun on JDK 21
+   (java-21-openjdk 21.0.13.1) after the changes.  Clean removed the
+   generated vector sources, the rebuild regenerated them, and all
+   suites pass: 57/57 core, 19/19 objects, 36/36 libs, 21/21 manual,
+   12/12 load, 5/5 compiled.  The two new manual checks and the new core
+   check are included in those counts.
+
+XIX. EXPANDED TEST SUITE FROM THE MANUALS (2026-12-01)
+=====================================================
+
+The checks in this section were written against USER-MANUAL.html and
+INTERNAL-MANUAL.html, not against upstream Kawa's historical test suite.
+Where the manual describes something this tree no longer has, no check
+was added; the discrepancy is recorded in tests/README.md instead of
+being asserted as a failure.  No compiler or runtime source was changed
+for this pass.
+
+ * tests/syntax.scm (new, 81 checks): lexical and datum syntax from
+   USER-MANUAL 4.x, symbols/namespaces/keywords from 7.x, argument
+   lists from 8.x, and libraries/import sets from 15.2-15.3.
+   Covers: shebang comments with continuation lines, nested block and
+   datum comments, #!fold-case, bar/backslash/hex identifiers, radix
+   and exactness prefixes, the 12f2/12d2/12l2 exponent markers, complex
+   literals, #u8/#s8/#f32/#f64 literals, keyword literals, #/regex/,
+   rank-2 array literals, colon notation (static field, array length,
+   cast, namespaced static call), named constructors (filepath, path,
+   URI, namespace), definitions inside a body, let-syntax,
+   letrec-syntax, define-macro, syntax-case, cond-expand including the
+   Java-version floors, provide and (features), optional/rest/key
+   formals, apply with leading arguments, arity errors, setters,
+   procedure properties, define-library, and the only/rename/class
+   import sets.
+
+ * tests/data.scm (new, 94 checks): numbers, bitwise operations,
+   characters, strings, lists, vectors, uniform vectors, arrays,
+   streams and hash tables from USER-MANUAL 9.x and 10.x.  Uses
+   (srfi 60) + (rnrs arithmetic bitwise) for the bitwise set, (srfi 1)
+   for take/drop/partition, (gnu kawa slib Streams) for the SLIB
+   stream layer, and (rnrs hashtables) for the R6RS table layer.
+   Checks include supplementary characters, UTF-16 string length,
+   string mutation, cycle-safe list?, append with an improper tail,
+   vector-copy!/fill!, every uniform vector literal kind, make-array/
+   shape/array-ref/array-rank/array-size, and hashtable clear/copy.
+
+ * tests/java.scm (new, 31 checks): the Java bridge from USER-MANUAL
+   chapter 14.  Static fields and methods, constructors, varargs,
+   all eight primitive array types, object arrays, arrays of arrays,
+   instance?/as, exception clause ordering, try-finally on both the
+   normal path and inside catches, #!null, boxing, and define-alias.
+
+ * tests/reader.scm (new, 36 checks): the untested half of the
+   class-file layer.  USER-MANUAL 22.3-22.4 and INTERNAL-MANUAL 21 say
+   readClassType has no caller and no test; this file calls all four
+   entry points from Scheme:
+     readClassType(InputStream), readClassType(InputStream, boolean),
+     readClassType(byte[], boolean), readClassTypeRaw(byte[]).
+   It reads real classes through the system class loader and builds
+   small classes in memory with ASM, then checks raw names and super
+   types, policy-off names, namespace relocation under policy on,
+   platform names that must not move, the shape-collision $_1 rule,
+   interface/field reconstruction, and ClassFormatError for garbage and
+   empty input.  This closes the gap recorded in 22.6.
+
+ * tests/core.scm: 57 -> 83 checks.  Adds USER-MANUAL 5.1 (only #f is
+   false; 0 and the empty list are true), 5.2 (define-constant,
+   fluid-let, letrec/letrec*, define-values, receive), 5.3 (delay-force,
+   blank promise), 6.2 (zero values, and their #!void result), 6.3
+   (call/cc escape and dynamic-wind's after thunk on escape), 11.1
+   (scheme-report-environment, null-environment, environment and
+   environment-bound?), 11.2 (locations read/write), and 11.3
+   (parameter converters on initialisation and parameterize).
+
+ * tests/objects.scm: 19 -> 36 checks.  Adds inheritance with
+   invoke-special, virtual dispatch through a super-typed variable, an
+   interface with an abstract method, static field and static method,
+   int/String overload resolution, #!rest in a method, try-finally
+   inside a method, a method building an int[][], an anonymous object,
+   and define-enum from (kawa lib enums).
+
+ * tests/libs.scm: 36 -> 83 checks.  Adds SRFI 1 (iota, filter, fold,
+   fold-right, delete, find, any, every, remove), SRFI 13
+   (string-contains, trim-both/trim-right, index, prefix/suffix, join,
+   count, null?, reverse), SRFI 69 (set/ref/ref-default/exists/delete/
+   keys), (kawa regex), text and binary ports, and more format
+   directives.
+
+ * tests/manual.scm: 21 -> 65 checks.  Adds FilePath URI-object and
+   non-file-scheme checks, quasiquote, cond-expand, boolean forms,
+   delay/force/make-promise, guard and with-exception-handler, future,
+   keywords, multidimensional arrays, eval and definitions made by
+   eval, (scheme time) and (scheme process-context) inquiry, the files
+   library's path predicates, more format directives, an init: field,
+   and an anonymous java.lang.Runnable.
+
+ * build.xml: add test-syntax, test-data, test-java and test-reader as
+   targets using the existing run-scheme-test macro, list them in the
+   target comment, and add them to the test target's depends list.
+   No other Ant target, property or class path was changed.
+
+ * tests/README.md: rewrite the layout and coverage tables for the new
+   files and targets, and record the manual claims this tree does not
+   support (the bracket operator, #2# as a rank literal, the catch/
+   finally spelling of try-catch, vector-unfold, path->string, gensym,
+   procedure-arity, pretty-print, UniformVector:array, the prefix import
+   specifier, and the #!null truth rule).  Those checks were omitted
+   rather than written to fail.
+
+ * Observations recorded, not fixed: reading the same bytes twice under
+   the policy returns two different ClassType objects instead of reusing
+   the first, and a raw parse of a class that mentions itself in a
+   descriptor leaves an empty ClassType registered under the class's
+   own name.  Both contradict INTERNAL-MANUAL 21.3-21.4 and USER-MANUAL
+   22.3, but each needs a decision, so this pass only tests behaviour
+   that the tree does guarantee and leaves the discrepancy documented.
+
+ * Verification: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ant and
+   ant test were run after the changes.  All ten groups pass:
+   83 core, 36 objects, 83 libs, 65 manual, 81 syntax, 94 data,
+   31 java, 36 reader, 12 load, 5 compiled, 1 smoke command.
+
+XX. FINAL PASS: FRONT END, JAVA INTEROP, ERRATA (2026-12-01)
+==========================================================
+
+This pass worked from the revised USER-MANUAL.txt and
+INTERNAL-MANUAL.txt, not from the HTML or from git history.  Every new
+check was reproduced with the built kawa.repl before it was written.
+No compiler or runtime source was changed.
+
+ * tests/cli.scm (new, 19 checks): starts real child JVMs with the same
+   class path and checks the front end: -e output and exit status,
+   --version, --help, the removed -w and --servlet (non-zero status,
+   "not available"), a bad option, --script1 header skipping, --target 7
+   (class-file major version 51, read back from the written bytes), and
+   --main (compiled class run directly with java, not through kawa.repl).
+   ProcessBuilder is called through its List<String> constructor; the
+   String[]/varargs constructor does not resolve (ERRATA 2.3).
+
+ * tests/java.scm: 31 -> 47 checks.  Adds the explicit procedures from
+   14.1 (make, invoke-static, field, static field by colon and by !),
+   instance/static field reads and writes, Integer:max overload
+   selection, #f versus #!null crossing into a Java Object parameter,
+   primitive-throw, the deprecated-but-present :new and :@ forms, and
+   the javax.script route from 14.4 (ScriptEngineManager finds kawa and
+   evaluates "(+ 1 2)").
+
+ * tests/objects.scm: 36 -> 46 checks.  Adds the three field
+   initialisers (init:, init-value:, init-form:), class-name:, the
+   private/public access flags checked through java.lang.reflect, the
+   older define-class with (make OldPoint), and anonymous objects with
+   fields and (this).
+
+ * tests/syntax.scm: 81 -> 89 checks.  Adds define-early-constant,
+   define-variable, define-autoload, the documented rest-parameter rule
+   from 8.1 (rest contains the keyword pairs), the prefix and except
+   import sets, and the symbol/duration named constructors (with strings,
+   which is what the constructors take).
+
+ * tests/data.scm: 94 -> 106 checks.  Adds char=?, the two string
+   constructors and the (string "x") type error, bytevector-copy!,
+   array->vector, array-fill!, array-copy! (destination first),
+   share-array with an index mapper, fold-left from (rnrs lists), and
+   the documented B-25 limit: exact->inexact leaves a Complex exact.
+
+ * tests/libs.scm: 83 -> 90 checks.  Adds string-trim's documented
+   left-only result, the rest of SRFI-69 (values, walk, alist round
+   trip), read-bytevector, call-with-port and flush-output-port.
+
+ * tests/manual.scm: 65 -> 78 checks.  Adds path-parent/extension/
+   authority/query/fragment, URI?, file-readable?/file-writable?, a
+   whole-file write/read/rename/delete round trip through
+   with-output-to-file, with-input-from-file, path-bytes, rename-file and
+   delete-file, and get-environment-variables.
+
+ * tests/reader.scm: 36 -> 40 checks.  Asserts the two limits the revised
+   manual documents in 22.3-22.4: B-23 (a second policy read returns a
+   new object with the same name) and B-24 (a raw parse of a
+   self-referencing class leaves an empty registry placeholder).
+
+ * build.xml: only the test-cli target, its comment line, and its entry
+   in the test target's depends list were added.  No other Ant setting,
+   class path, compile step or jar rule was touched.
+
+ * tests/README.md: counts, the new file and target, and the CLI
+   coverage row; the old "manual claims" list now points at ERRATA
+   because the revised manual documents most of those items itself.
+
+ * ERRATA (new file): the manual-versus-implementation mismatches and the
+   compile/run-time errors met while writing the tests, each with the
+   exact message and a classification (MANUAL / COMPILER / TEST).  The
+   main entries: (int[] n) is an initialiser, not a size; set-field! and
+   set-static-field! are unbound; the primitive-array-* call forms;
+   arr[i]; (Class:instanceof?); (Class:<>); expr:.length; location?;
+   --script N needs the count attached; bad-option status is 255, not 1;
+   #R# versus #2a; (define-namespace foo) without a value; and the two
+   class-method defects (#!optional ClassFormatError, #!key missing
+   method) that the manual already records.
+
+ * Verification: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ant and ant test
+   were rerun.  All groups pass: 83 core, 46 objects, 90 libs, 78 manual,
+   89 syntax, 106 data, 47 java, 40 reader, 19 cli, 12 load, 5 compiled,
+   1 smoke command = 616 checks.
+
+XXI. OPTIONAL ARGUMENTS IN CLASS METHODS (2026-12-02)
+=====================================================
+
+ * The last open compiler item in ERRATA 2.1 is fixed: a
+   define-simple-class method with #!optional used to fail while its
+   class was being defined, with ClassFormatError "Absent Code attribute
+   in method that is not native or abstract".  addMethodFor declares one
+   Method per supported arity plus the real body, and getMainMethod()
+   returns the body; LambdaExp.compileAsMethod emitted the forwarding
+   stubs for the extra arities, but ClassExp.compileMembers compiled
+   only the body method, so the extra Methods never got a Code
+   attribute.
+
+ * gnu/expr/LambdaExp.java: new compileClassMethodStubs(Compilation)
+   emits those stubs for the class path.  It uses the same forwarding
+   rules as compileAsMethod: copy min_args+i arguments, compile a
+   constant default or push the supplied flag for a non-trivial one, and
+   pass an empty list or array for a #!rest that is not filled in.  It
+   binds "$this$" to arg0 while a default is compiled, and restores
+   comp.method, comp.curClass, comp.curLambda, comp.callContextVar and
+   the declaration flags before returning, so the body compilation in
+   compileMembers is unchanged.  The stubs are emitted on
+   primBodyMethods (the array getMainMethod() uses), so a pair class
+   gets them on its static implementations and the instance is
+   forwarded as the receiver argument; constructors chain with
+   invokespecial.  Three shapes keep the old behaviour deliberately: a
+   default value that refers to a field (its default expression is
+   rewritten in the wrong scope and would produce a VerifyError), a
+   constructor of a class that also takes a lexical link, and an
+   optional specifier that names an explicit supplied parameter, where
+   getMainMethod() and the body slot disagree (ERRATA 2.7).
+
+ * gnu/expr/ClassExp.java: compileMembers calls
+   child.compileClassMethodStubs(comp) after the method annotations and
+   before comp.method.initCode(), for every non-abstract/non-native
+   child method.
+
+ * tests/objects.scm: 46 -> 57 checks.  The 11 new checks cover an
+   optional instance method with a constant default and with the
+   argument supplied, a non-constant default, a static method, a #!rest
+   method, #!optional together with #!rest, a too-few-arguments error,
+   an optional constructor, a define-class method and an
+   object-literal method.
+
+ * USER-MANUAL.txt 13.2: the "#!optional and #!key ... broken" paragraph
+   now states that #!optional works, separately and mixed with #!rest,
+   in define-simple-class, object and define-class methods and in a
+   define-simple-class constructor, notes the two remaining optional
+   limits, and keeps #!key as the one still-broken form.  ERRATA 1.13,
+   2.1 and 3.1 were updated; 2.1 is marked FIXED with its cause and the
+   fix.
+
+ * Verification: ant test with JDK 21 passes every group: 83 core,
+   57 objects, 90 libs, 78 manual, 89 syntax, 106 data, 47 java,
+   40 reader, 15 meta, 19 cli, 12 load, 5 compiled, 1 smoke command =
+   642 checks, 0 failures.  The counters in USER-MANUAL 21.3,
+   INTERNAL-MANUAL chapter 22, tests/README.md and ERRATA 3.1 carry
+   these totals.  (The 616 total printed at the end of section XX was
+   that pass's count; the intermediate passes had already corrected the
+   running total to 631 before the 11 optional-argument checks were
+   added.)
 
 -- end of CHANGELOG --
 

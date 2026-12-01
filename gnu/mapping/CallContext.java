@@ -321,9 +321,12 @@ public class CallContext // implements Runnable
             return ArgListPair.valueOf(getRestArgsVector(next));
     }
 
+    /** Get remaining arguments as a fresh (mutable) list.
+     * Keyword arguments, if any, are not filtered out: this is the
+     * "no keyword processing" path, so a caller that expects keywords
+     * must use {@link #getRestArgsVector} or check {@link #numKeywords}.
+     */
     public final LList getRestPlainList(int next) {
-        if (false) // FIXME
-            matchError(MethodProc.NO_MATCH_UNUSED_KEYWORD|firstKeyword);
     LList nil = LList.Empty;
     LList list = nil;
     Pair last = null;

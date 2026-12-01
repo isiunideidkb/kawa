@@ -1,0 +1,23 @@
+修复 ERRATA 上出现的所有错误
+
+给gnu.bytecode 筛查潜在的Bug和问题 以及提高Robustness , strip一些不存在的分支 文件
+
+然后
+
+给语法添加 Java泛型的支持 使用 T<T1> 这只能定义具体类型的时候使用 然后呢 具体我不清楚 我不清楚JVM的细节 只是知道Java的泛型是假泛型 不过需要设计一个草案
+
+然后
+
+JINTEROP 选项 在语言内部创建 定义 Java对象 并且绑定到Scheme具名 例如
+(jinterop:define-class cls-name [<extends> <Class>] [<impl> <Interface>]
+  <fields>
+  ...) 默认生成在 gnu.kawa.custom_rt 包下 这个是固定的不能变
+
+(jinterop:define-interface ...)
+(jinterop:define-raw-obj [optional generic type]... )
+(jinterop:define-interface ...)
+(jinterop:define-anonymous-interface ...)
+
+然后
+
+注意 所有的类型 接口声明都在 gnu.kawa.runtime.*.*(class) 这个主类型(代表文件) 内部 并且都是static的

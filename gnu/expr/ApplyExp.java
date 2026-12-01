@@ -460,7 +460,7 @@ public class ApplyExp extends Expression
         // evaluate args to frame-locals vars;  // may recurse!
 
         Scope scope = code.pushScope();
-        Variable[] vars = new Variable[args_length];
+        Variable[] vars = null;
         int initial = setupMethod != null ? 0 : args_length <= 4 ? args_length : 4;
         if (exp.numKeywordArgs > 0 && initial >= exp.firstKeywordArgIndex)
             initial = exp.firstKeywordArgIndex-1;
@@ -470,6 +470,10 @@ public class ApplyExp extends Expression
             setupMethod = Compilation.typeCallContext
                 .getDeclaredMethod("setupApply", initial+1);
         if (initial != args_length) {
+            // Only the arguments that must be evaluated out of order need
+            // temporary locals.  The common <=4-argument call goes straight
+            // from the operand stack to setupApply and avoids this array.
+            vars = new Variable[args_length];
             for (int i = 0; i < args_length; ++i) {
                 Expression arg = exp.args[i];
                 Expression sarg = MakeSplice.argIfSplice(arg);
@@ -485,7 +489,7 @@ public class ApplyExp extends Expression
         }
         for (int i = 0; i < initial; ++i) {
             Expression arg = exp.args[i];
-            if (vars[i] != null)
+            if (vars != null && vars[i] != null)
                 code.emitLoad(vars[i]);
             else
                 arg.compileWithPosition(comp, Target.pushObject);
@@ -522,7 +526,7 @@ public class ApplyExp extends Expression
             comp.loadCallContext();
             if (key != null && ! useSetKeys)
                 code.emitPushString(key);
-            if (vars[i] != null)
+            if (vars != null && vars[i] != null)
                 code.emitLoad(vars[i]);
             else
                 arg.compileWithPosition(comp, Target.pushObject);

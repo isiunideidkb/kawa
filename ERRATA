@@ -1,0 +1,394 @@
+KAWA-SCHEME-ONLY -- ERRATA
+==========================
+
+This file records the places where USER-MANUAL.txt (revision 2026-12-01)
+and INTERNAL-MANUAL.txt do not match what the built tree actually does,
+and the compile or run-time errors met while writing tests against those
+manuals.  The manuals are not edited here; they are the reference, and
+this file is the exception list.  One item below, 2.1 (#!optional in a
+class method), was fixed in the compiler in a later pass and is retained
+as the record of the defect, marked FIXED; the corresponding USER-MANUAL
+13.2 text was updated.  No other item below was fixed; the compiler and
+runtime are unchanged for them.
+
+Method: every entry was reproduced with the tree built from this source
+with JDK 21 (java-21-openjdk), using
+  JAVA_HOME=/usr/lib/jvm/java-21-openjdk bin/kawa.sh <probe>
+and, where the manual gives a command, with the same command line.  The
+quoted messages are copied from the run.
+
+Classification used below:
+  MANUAL    the manual states something the tree does not do, or states
+            it in a form the reader/compiler does not accept;
+  COMPILER  the tree does not do what the manual (or the JVM) says it
+            should; the defect is in the implementation;
+  TEST      the mistake was in a test draft; the final test uses the
+            correct form.  These are ordinary errata in the test author's
+            understanding, not defects in the tree.
+
+A test is only added for behaviour that actually works; items marked
+MANUAL or COMPILER are therefore *not* asserted as failing tests.  The
+one exception is B-25 (exact complex stays exact), which the manual
+itself documents as an open defect; that is asserted as documented
+behaviour in tests/data.scm.
+
+
+1. MANUAL BEHAVIOUR THE IMPLEMENTATION DOES NOT MATCH
+=====================================================
+
+1.1  Java array construction: (Type[] n) is not "new Type[n]"
+     Manual:      USER-MANUAL 14.1 ("Java array (Type[] n)") and 14.2
+                  ("(define xs (int[] 10)) ; new int[10]").
+     Actual:      (int[] 10) builds a ONE-element array whose element is
+                  10; (java.lang.reflect.Array:getLength (int[] 10)) is
+                  1 and element 0 is 10.  (make int[] 3) behaves the
+                  same way: length 1, element 3.  The form is an array
+                  initialiser, not a size.
+                  The working size form is (Type[] length: n), e.g.
+                  (int[] length: 10), which is what tests/objects.scm,
+                  tests/java.scm and tests/reader.scm use.
+     Class:       MANUAL (14.1/14.2).  The initialiser reading is
+                  consistent with Kawa's (Type[] a b c) syntax; the
+                  manual's comment "; new int[10]" is wrong.
+
+1.2  set-field! and set-static-field! are not bound
+     Manual:      USER-MANUAL 14.1 table (explicit procedures for
+                  instance/static field assignment).
+     Actual:      evaluating (set-field! obj 'f v) or
+                  (set-static-field! Class 'f v) gives
+                  "no declaration seen for set-field!" at compile time and
+                  an unbound-location error at run time.
+                  Working forms: (set! obj:f v), (set! Class:f v), and
+                  plain Scheme set! through the property syntax.
+     Class:       MANUAL (14.1).
+
+1.3  primitive-array-set/get/length call forms
+     Manual:      USER-MANUAL 14.1/14.2:
+                    (primitive-array-set xs 0 42)
+                    (primitive-array-get xs 0)
+                    (primitive-array-length xs)
+                  and (primitive-array-new Type n).
+     Actual:      primitive-array-set/get/length are macros that take an
+                  element type and expand to constructor procedures; with
+                  the manual's arguments the compiler reports
+                  "no matching syntax-rule for primitive-array-set" (and
+                  the same for -get).  The working forms are:
+                    (define xs ((primitive-array-new int) 10))
+                    ((primitive-array-set int) xs 0 42)
+                    ((primitive-array-get int) xs 0)
+                    ((primitive-array-length int) xs)
+                  kawa/lib/reflection.scm defines the macros; the
+                  commented-out function definitions above them show the
+                  intended constructor shape.
+     Class:       MANUAL (14.1/14.2).
+
+1.4  arr[i] bracket shorthand
+     Manual:      USER-MANUAL 14.1 lists "array access arr[i]" as the
+                  shorthand, and 4.7 says the bracket apply operator is
+                  not implemented in this tree.
+     Actual:      a[0] is rejected by the reader with
+                  "unrecognized syntax: type[args]".  The two manual
+                  sections contradict each other; 4.7 is the correct one.
+                  Use (a 0) or primitive-array-get.
+     Class:       MANUAL (internal contradiction; 14.1 is stale).
+
+1.5  (Class:instanceof? expr)
+     Manual:      USER-MANUAL 14.1 lists it as the type-test shorthand;
+                  4.6 says it is not available and to write
+                  (instance? expr Class).
+     Actual:      (java.lang.String:instanceof? "x") compiles with
+                  "no slot `instanceof?' in java.lang.String" and raises
+                  at run time.  (instance? x Class) works.
+     Class:       MANUAL (internal contradiction; 4.6 is correct).
+
+1.6  (Class:<>) is present
+     Manual:      USER-MANUAL 4.6: "(Class:<>) the type object — not
+                  available in this tree; write Class".
+     Actual:      java.lang.String:<> evaluates to the ClassType object
+                  for java.lang.String (display prints
+                  "Type java.lang.String").  It is deprecated syntax but
+                  it is present.
+     Class:       MANUAL (4.6 is stale on this row).
+
+1.7  expr:.length
+     Manual:      USER-MANUAL 4.6: "expr:length array length; also
+                  (expr:.length)".
+     Actual:      a:length works; a:.length compiles with
+                  "no known slot '.length' in int[]" and raises
+                  "no part '.length' in [I@...".  There is no .length
+                  member spelling for Scheme arrays.
+     Class:       MANUAL (4.6).
+
+1.8  location? is not bound
+     Manual:      USER-MANUAL 11.2: "(location? x) tests".
+     Actual:      there is no location? binding in the tree.  Writing
+                  (location? (location x)) compiles with
+                  "not a type or class expression" and raises
+                  "java.lang.ClassCastException: class
+                  kawa.standard.location cannot be cast to class
+                  gnu.bytecode.Type".
+                  (location var) itself works, and the location is a
+                  procedure; (procedure? loc) is the available test.
+     Class:       MANUAL (11.2) / missing library binding.
+
+1.9  --script takes the line count attached, not spaced
+     Manual:      USER-MANUAL 3.2: "--script [N] <file> read a file
+                  after skipping N header lines".
+     Actual:      the parser uses arg.startsWith("--script") and takes
+                  the rest of the SAME argument as the count
+                  (kawa/repl.java).  So "--script1 file" works, while
+                  "--script 1 file" treats "1" as the file name:
+                  "Cannot read file .../1 (No such file or directory)".
+                  A bare "--script file" skips no lines.
+     Class:       MANUAL (3.2; the spaced form is not implemented).
+
+1.10 Bad-option exit status is 255, not 1
+     Manual:      USER-MANUAL 3.5: bad option exits with status 1.
+     Actual:      kawa.repl calls System.exit(-1) for a bad option and
+                  for the removed -w/--servlet options; the process
+                  status seen by a POSIX shell is 255.  Uncaught Scheme
+                  errors also exit 255.  The tests check "non-zero", not
+                  the exact value.
+     Class:       MANUAL (3.5) or an implementation choice; recorded as
+                  a mismatch.
+
+1.11 #R#(...) rank array literal is not accepted
+     Manual:      USER-MANUAL 4.5 table: "#R#( ... ) multi-dimensional
+                  array literal, rank R — supported"; 10.4 says the rank-2
+                  literal is #2a((a b) (c d)) and that #2#(...) is read
+                  as a datum label back-reference.
+     Actual:      #2#((1 2) (3 4)) raises
+                  "an unrecognized #n# back-reference was read"; only
+                  #2a((1 2) (3 4)) works and is what tests/syntax.scm and
+                  tests/data.scm use.
+     Class:       MANUAL (4.5 contradicts 10.4).
+
+1.12 The (define-namespace foo) example
+     Manual:      USER-MANUAL 7.2 shows "(define-namespace foo)" as a
+                  standalone form.
+     Actual:      toplevel (define-namespace foo) raises
+                  "invalid syntax for define-namespace".  A value is
+                  required, e.g.
+                  (define-namespace foo "class:java.lang.Integer"),
+                  after which foo:parseInt etc. work; that is the form
+                  used in tests/syntax.scm.
+     Class:       MANUAL (7.2 gives an incomplete example).
+
+1.13 Class methods with #!optional / #!key
+     Manual:      USER-MANUAL 13.2 used to document this as a defect:
+                  "#!optional and #!key in a class method currently
+                  produce an invalid class file (ClassFormatError: Absent
+                  Code attribute and a VerifyError respectively)".
+     Actual:      #!optional was fixed (see 2.1) and USER-MANUAL 13.2 was
+                  updated: optional arguments now work in
+                  define-simple-class, object and define-class methods and
+                  in a define-simple-class constructor, including a mix
+                  with #!rest, and are asserted in tests/objects.scm.
+                  #!key is still broken; see 2.2 for the exact failure
+                  and the manual text that records it.
+     Class:       COMPILER (2.1 FIXED, 2.2 open).
+
+
+2. COMPILE / RUN-TIME ERRORS MET WHILE WRITING THE TESTS
+========================================================
+
+2.1  #!optional in a define-simple-class method        [FIXED]
+     Repro:
+       (define-simple-class OptM ()
+         ((f (a ::int) #!optional (b ::int 2)) ::int (+ a b)))
+       ((OptM):f 1)
+     Error:   java.lang.ClassFormatError: Absent Code attribute in
+              method that is not native or abstract in class file
+              tmp/OptM
+              (thrown while the generated class was defined; the module
+              never ran).
+     Cause:   COMPILER.  addMethodFor declares one Method per supported
+              arity (primBodyMethods[i]) plus the real body method, and
+              getMainMethod() returns the body.  The ordinary function
+              path (LambdaExp.compileAsMethod) emits the forwarding-stub
+              bodies for the extra arities in its compile loop.  A class
+              method is compiled through ClassExp.compileMembers instead,
+              which compiled only getMainMethod() and never emitted the
+              stubs, so the extra Methods had no Code attribute.
+     Fix:     LambdaExp.compileClassMethodStubs(Compilation) emits those
+              stubs for the class path, decoding the arguments from the
+              method's declaration list and forwarding to the next arity
+              with the same rules compileAsMethod uses (constants, a
+              non-trivial default with the supplied flag, #!rest).  It
+              restores comp.method, comp.curClass/comp.curLambda and the
+              declaration flags so the caller then compiles the real
+              body.  ClassExp.compileMembers calls it before
+              comp.method.initCode(); it emits on primBodyMethods, which
+              for a pair class are the static implementations, and passes
+              the instance through for a static implementation.
+              Constructors chain with invokespecial.  The previous
+              behaviour is kept (an absent-Code stub) for the three shapes
+              this does not model: a default value that refers to a field
+              (the default expression is rewritten in the wrong scope, so
+              it would produce a VerifyError), a constructor of a class
+              that also takes a lexical link, and an optional specifier
+              that names an explicit supplied parameter (see 2.7).
+     Tests:   tests/objects.scm, 11 checks: optional instance default and
+              supplied arity, a non-constant default, static, #!rest,
+              #!optional with #!rest, too-few-arguments, an optional
+              constructor, define-class, and an object literal.
+     Status:  FIXED; USER-MANUAL 13.2 updated accordingly.
+
+2.2  #!key in a define-simple-class method
+     Repro:
+       (define-simple-class KeyM ()
+         ((g (a ::int) #!key b) ::int a))
+       ((KeyM):g 1)
+     Error:   warning - no known slot 'g' in tmp.KeyM
+              exception while initializing module tmp.KeyM
+              at gnu.expr.ModuleContext.findInstance(ModuleContext.java:80)
+     Cause:   COMPILER.  The generated class has no callable method
+              under the name the call site expects.  The manual predicts a
+              VerifyError; the observed failure is earlier (the method is
+              missing from the generated class).  Both are the same
+              defect class.
+     Action:  not used in any success test.
+
+2.3  Varargs constructor with an array argument
+     Repro:
+       (define arr ::java.lang.String[] (java.lang.String[] length: 4))
+       (java.lang.ProcessBuilder arr)
+     Error:   warning - no possibly applicable method '<init>/valueOf'
+              in java.lang.ProcessBuilder
+              gnu.mapping.WrongArguments (MethodProc.matchFailAsException)
+     Cause:   COMPILER (probable).  ProcessBuilder has
+              ProcessBuilder(String...) and ProcessBuilder(List<String>);
+              a String[] argument should match the varargs constructor.
+              Kawa's constructor resolution does not match it here.  Not
+              proven to be a defect rather than an unsupported coercion,
+              but there is no documented restriction.
+     Workaround: build a java.util.ArrayList of java.lang.String values
+              and call ProcessBuilder(List).  tests/cli.scm does this and
+              spawns real kawa.repl child processes.
+
+2.4  Passing #!null to an overloaded Java method
+     Repro:
+       (java.lang.String:valueOf #!null)
+     Error:   java.lang.NullPointerException: Cannot invoke
+              "Object.getClass()" because "obj" is null
+              at gnu.kawa.lispexpr.LangPrimType.coerceFromObject
+     Cause:   COMPILER/RUNTIME.  The overload chosen for valueOf is one
+              whose parameter is a primitive/char array type, and the
+              coercion dereferences the null instead of selecting
+              valueOf(Object) or rejecting the call at compile time.
+              (#f is not affected: (java.lang.String:valueOf #f) is
+              "false", and #!null crossing the boundary is tested through
+              a user class in tests/java.scm.)
+     Action:  not asserted; tests pass #!null only where the target type
+              is java.lang.Object.
+
+2.5  Object literal with a parameterized *init*
+     Repro:
+       (object (java.lang.Object)
+         (z ::int init: 1)
+         ((*init* (a ::int)) (display a)))
+     Error:   java.lang.ClassFormatError: Absent Code attribute in
+              method that is not native or abstract in class file
+              p_objinit$0
+              (thrown while the anonymous class is defined).
+     Cause:   COMPILER.  ObjectExp.compile calls
+              Compilation.getConstructor(compiledType, this), which looks
+              only for a no-argument "<init>".  A *init* that takes
+              parameters does not provide one, so getConstructor adds an
+              "<init>()" Method and ObjectExp emits invokespecial on it,
+              but that synthesized constructor is never given a Code
+              attribute.  A zero-argument *init* works: the declared
+              method is found and compiled.  The failure is independent
+              of #!optional; it is the parameterized *init* on an
+              anonymous object literal that fails.  define-simple-class
+              constructors with parameters (including #!optional) work.
+     Action:  not used in any success test; an object literal uses a
+              no-argument *init* or an ordinary method.
+
+2.6  Test-authoring mistakes (ordinary errata, no tree defect)
+     These were errors in early drafts; the final tests use the correct
+     forms and the manual needs no correction beyond what is listed in 1.
+
+     * (a 0 0) for an int[][] value:
+       "call to 'gnu.kawa.reflect.ArrayGet' has too many arguments (3;
+       must be 2)".  A Java 2-D array is an array of arrays; use
+       (a 0) and then index the returned row, as tests/java.scm does.
+     * (symbol 'a "http://x" 'p): the named constructor is
+       Symbol.valueOf(String, String, String); the arguments must be
+       strings.  (symbol "a" "http://x" "p") is correct and is tested.
+     * (duration 5) and (duration "5s"): the constructor parses an
+       ISO-8601 duration string; (duration "PT5S") works and is tested.
+       The manual lists (duration ...) without spelling the argument
+       type; no contradiction, just an undocumented argument.
+     * (try-catch body (catch Type var body)) and (object ...
+       ((run () ...))): forms from the earlier HTML manual.  The current
+       USER-MANUAL.txt uses (e Type var body) and ((run) ...); the
+       updated manual is correct and the tests follow it.
+     * (bad () (expr)) instead of (bad) (expr): a parenthesis mistake in
+       a probe file, not a tree issue.
+     * (string "x"): correctly a type error (string takes characters,
+       9.5); the test asserts that it raises.
+
+2.7  Explicit supplied-parameter name in a class method's #!optional
+     Repro:
+       (define-simple-class HS ()
+         ((f (a ::int) #!optional (b ::int 2 b?)) ::int (+ a b)))
+       ((HS):f 1)
+     Error:   java.lang.ClassFormatError: Absent Code attribute in
+              method that is not native or abstract in class file HS
+              (thrown while the class is defined).
+     Cause:   COMPILER, outside the scope of the 2.1 fix.  The third
+              element of the optional specifier (b? above) marks the
+              parameter IS_SUPPLIED_PARAMETER, so PushApply sets
+              HAS_NONTRIVIAL_DEFAULT and addMethodFor declares an extra
+              method: the arities (Object) and (Object,Object) plus a
+              full (Object,Object,boolean) method that takes the supplied
+              boolean.  For that flag
+              getMainMethod() returns the second-to-last method, while
+              compileAsMethod compiles the body into the last one, so the
+              class path (which compiles getMainMethod()) and the
+              forwarding stubs cannot agree on where the body goes.
+              compileClassMethodStubs returns without stubs when the flag
+              is set, so the class keeps the original ClassFormatError
+              instead of an invalid LineNumberTable.
+     Action:  the ordinary #!optional form (without a supplied-parameter
+              name) works and is tested; a class method that needs a
+              supplied flag must write explicit arities.  USER-MANUAL
+              13.2 records the limit.  A plain function with this form
+              works ((define (g a #!optional (b 2 b?)) ...)).
+
+
+3. DOCUMENTATION NOTES (not behaviour)
+======================================
+
+3.1 The check counts in USER-MANUAL 21.3 (and the corresponding table in
+    INTERNAL-MANUAL chapter 22) were the snapshot taken before the final
+    testing pass and have now been corrected to the clean-run counts with
+    JAVA_HOME=/usr/lib/jvm/java-21-openjdk ant test:
+
+      test-core       83      test-syntax     89
+      test-objects    57      test-data      106
+      test-java       47      test-manual     78
+      test-reader     40      test-libs       90
+      test-meta       15      test-cli        19
+      test-load       12      test-smoke       1
+      test-compile     5
+
+    Total: 642 checks.  USER-MANUAL 21.3, INTERNAL-MANUAL chapter 22, and
+    tests/README.md all carry these numbers, including the test-meta
+    group (tests/meta.scm, 15 checks, the meta-circular evaluator) and
+    the 11 optional/rest-argument class-method checks added to
+    tests/objects.scm when 2.1 was fixed (46 -> 57).
+
+3.2 tests/README.md was rewritten during this pass; its "manual claims
+    this tree does not support" list now points here instead of repeating
+    the entries.  The manuals were not edited for any section-1/2 item;
+    the only manual change made over this whole pass is the check-count
+    refresh in section 3.1.
+
+3.3 The two class-reader limits B-23 and B-24 (USER-MANUAL 22.3-22.4)
+    are now asserted in tests/reader.scm as documented behaviour: a
+    second policy read produces a new object with the same name, and a
+    raw parse of a self-referencing class leaves an empty registry
+    placeholder.  They are limits, not regressions, so the tests check
+    the documented shape rather than the ideal one.

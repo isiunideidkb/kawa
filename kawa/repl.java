@@ -91,7 +91,6 @@ public class repl extends Procedure0or1 {
         printOption(out, "-c <expr>", "Same as -e, but make sure ~/.kawarc.scm is run first");
         printOption(out, "-f <filename>", "File to interpret");
         printOption(out, "-s| --", "Start reading commands interactively from console");
-        printOption(out, "-w", "Launch the interpreter in a GUI window");
         printOption(out, "--server <port>", "Start a server accepting telnet connections on <port>");
         printOption(out, "--debug-dump-zip", "Compiled interactive expressions to a zip archive");
         printOption(out, "--debug-print-expr", "Print generated internal expressions");
@@ -121,7 +120,6 @@ public class repl extends Procedure0or1 {
         printOption(out, "-T <topname>", "name to give to top-level class");
     
         printOption(out, "--applet", "Generate an applet");
-        printOption(out, "--servlet", "Generate a servlet");
         printOption(out, "--module-static", "Top-level definitions are by default static");
 
         List<String> keys = Compilation.options.keys();
@@ -379,13 +377,14 @@ public class repl extends Procedure0or1 {
                 if (! usedActionArgCount)
                     return -1;
             } else if (arg.startsWith("-w")) {
-                getLanguage();
-                iArg = getArgs(args, iArg);
-                checkInitFile();
-                String msg = startGuiConsole(arg.substring(2));
-                if (msg != null)
-                    error(arg+" failed: "+msg);
-                something_done = true;
+                // The GUI consoles of upstream Kawa (Swing, JavaFX, DomTerm)
+                // are not part of this tree, so startGuiConsole has nothing
+                // to launch.  Say so instead of running a doomed lookup.
+                error("-w is not available: this build has no GUI console"
+                      + " (use -s for the terminal REPL)");
+            } else if (arg.equals("--servlet")) {
+                error("--servlet is not available: servlet support was"
+                      + " removed from this build");
             } else if (arg.equals ("-d")) {
                 if (iArg == maxArg)
                     bad_option (arg);
@@ -641,8 +640,15 @@ public class repl extends Procedure0or1 {
             getLanguage();
             iArg = getArgs(args, iArg);
             checkInitFile();
-            if (! CheckConsole.haveConsole())
-                startGuiConsole("");
+            if (! CheckConsole.haveConsole()) {
+                // No terminal console was detected.  Upstream falls back to
+                // a GUI window, which this tree does not have; report the
+                // failure instead of returning from main silently.
+                String msg = startGuiConsole("");
+                if (msg != null)
+                    error("no interactive console: " + msg
+                          + " (use -s to force the terminal REPL)");
+            }
             else {
                 boolean ok = Shell.run(Language.getDefaultLanguage(),
                                        Environment.getCurrent());

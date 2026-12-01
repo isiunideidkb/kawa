@@ -68,6 +68,13 @@ gnu/lists/U32Vector.java
 gnu/lists/U64Vector.java
 kawa/Version.java
 lib/*.jar
+# ASM 9.6 is a hard build dependency of gnu.bytecode (see build.xml and
+# build.properties), so its jars are deliberately tracked in the repository.
+!lib/asm-9.6.jar
+!lib/asm-tree-9.6.jar
+!lib/asm-commons-9.6.jar
+!lib/asm-analysis-9.6.jar
+!lib/asm-util-9.6.jar
 testsuite/scribble.html
 testsuite/testing.zip
 testsuite/tmp*
@@ -77,3 +84,5 @@ testsuite/regexdna-input.txt
 testsuite/revcomp-input.txt
 gnu/xquery/testsuite/tmp*
 **/testsuite/*.log
+# Ant test output (test-compile writes tmp/tests/Hello.class here).
+/tmp/

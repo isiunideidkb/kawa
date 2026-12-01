@@ -1,0 +1,22 @@
+;;; Entry point of the multi-file project.  Loaded last by
+;;; tests/project/run.scm; uses every other file in this directory.
+
+(define (run-all)
+  (display "project: sum of squares 1..10 = ")
+  (display (sum-squares (range 1 11)))
+  (newline)
+  (let ((q (make-queue)))
+    (q 'enqueue 1)
+    (q 'enqueue 2)
+    (q 'enqueue 3)
+    (display "project: dequeue order = ")
+    (display (list (q 'dequeue) (q 'dequeue) (q 'dequeue)))
+    (newline))
+  (let ((m (matrix-identity 4)))
+    (matrix-map! m (lambda (v) (* v 2)))
+    (display "project: doubled trace = ")
+    (display (matrix-trace m 4))
+    (newline))
+  (display "project: compose2 = ")
+  (display ((compose2 square (lambda (x) (+ x 1))) 2))
+  (newline))

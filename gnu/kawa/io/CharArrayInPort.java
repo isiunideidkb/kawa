@@ -16,6 +16,14 @@ public class CharArrayInPort extends InPort
     int limitIndex;
     int start, end; // currently only used if string!=null
 
+    /** String element index (the argument to {@link #fill}) of the mark.
+      * Only meaningful when {@code string != null} and a mark is active.
+      * The buffer offsets in {@code pos} / {@code markPos} cannot be used
+      * for reset: {@link #fill} moves to another fragment of the string,
+      * and the characters between the fragments (across a gap) are not
+      * part of the input. */
+    int markIndex;
+
     public static CharArrayInPort make(CharSequence seq) {
         if (seq instanceof FString)
             return ((FString) seq).openReader(0, seq.length());
@@ -95,31 +103,33 @@ public class CharArrayInPort extends InPort
 
     public void mark(int readAheadLimit) {
         synchronized (lock) {
-            /* FIXME FUTURE
+            super.mark(readAheadLimit);
             if (string != null) {
-                markPos = limitIndex - (limit - pos);
-                this.readAheadLimit = readAheadLimit;
-            } else
-            */
-                super.mark(readAheadLimit);
+                // limitIndex is the string index just past the current
+                // fragment, and (limit - pos) chars of it are unread.
+                markIndex = limitIndex - (limit - pos);
+            }
         }
     }
+
     public void reset() throws IOException {
-        if (false/*FIXME*/ && string != null) {
-            if (readAheadLimit < 0)
-                throw new IOException ("mark invalid");
-            // Minor potential optimization - requires being able
-            // to determine if markPos is in the current "fragment".
-            if (false) {
-                pos = markPos + (limit - limitIndex);
-            } else {
-                limitIndex = markPos;
+        synchronized (lock) {
+            if (string != null) {
+                if (readAheadLimit < 0)
+                    throw new IOException ("mark invalid");
+                // Go back to the marked string element and let the next
+                // read() call fill() again.  Resetting pos to markPos
+                // directly would only work while the mark and the current
+                // position are in the same fragment: fill() sets pos to a
+                // buffer offset of a different fragment, and the chars
+                // between fragments (the gap) are not input.
+                limitIndex = markIndex;
                 pos = 0;
                 limit = 0;
+                readAheadLimit = -1;
+            } else {
+                super.reset();
             }
-            readAheadLimit = -1;
-        } else {
-            super.reset();
         }
     }
     /*

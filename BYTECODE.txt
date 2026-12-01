@@ -1,0 +1,2376 @@
+KAWA (Scheme-only) -- BYTECODE
+==============================
+
+A plain-text explanation of Java bytecode, of the class-file format, and
+of the two directions this tree implements:
+
+  * writing .class files  -- gnu/bytecode/AsmClassWriter.java, reached
+    through ClassType.writeToStream / writeToArray / writeToFile;
+  * reading .class files  -- gnu/bytecode/ClassFileInput.java.
+
+Part VI (sections 39-43) adds the third direction: how the Scheme
+compiler produces these structures from source, how Lisp concepts are
+represented at run time (gnu.mapping, gnu.lists, gnu.math), and the
+exact class shapes it emits.
+
+It is not HTML on purpose.  It is meant to be read next to the source, in
+an editor, and quoted in patches and commit messages.  The HTML manuals
+describe what the tree does; this file describes the format it does it
+in, and why each decision had to be made the way it was.
+
+Where a rule is quoted, the citation is to the Java Virtual Machine
+Specification (JVMS), SE 21 edition, and to the ASM 9.6 javadoc, because
+those are the two documents this implementation was checked against.
+
+Nothing here is a specification of its own.  When this file and the JVMS
+disagree, the JVMS is right; when this file and the source disagree, the
+source is right.
+
+
+CONTENTS
+========
+
+   1. Why bytecode at all
+   2. The container: a .class file, field by field
+   3. The constant pool
+   4. Members: fields and methods
+   5. Attributes: the general shape
+   6. The Code attribute
+   7. The instruction set, as this tree uses it
+   8. Branch encoding, switches, and wide
+   9. The exception table
+  10. Verification: why StackMapTable exists at all
+  11. Verification types and frames
+  12. The compressed frame encoding (JVMS 4.7.4)
+  13. What the verifier demands, frame by frame
+  14. Kawa's model before the writer runs (ClassType, CodeAttr)
+  15. How CodeAttr computes frames
+  16. AsmClassWriter: the replay pipeline
+  17. Replaying instructions: opcode by opcode
+  18. Replaying frames: decode, then re-encode compressed
+  19. Replaying attributes, and the MiscAttr policy
+  20. What the writer refuses, and why
+  21. Reading a class file: ClassFileInput
+  22. The runtime namespace and the collision rule
+  23. Worked examples
+  24. The VerifyError catalogue
+  25. Invariants a patch must not break
+  26. Limits and non-goals
+  27. How to inspect what was written
+  28. Class-file versions and the features they gate
+  29. The constant pool in detail
+  30. Attribute catalogue
+  31. Instruction encoding
+  32. Verification in practice
+  33. CodeAttr internals
+  34. The writer's replay, step by step
+  35. Extending the writer or the reader
+  36. Determinism, threading and limits
+  37. Glossary and JVMS map
+  38. Model quirks that look like format bugs
+  39. The pipeline: from Scheme forms to class bytes
+  40. What the compiler synthesizes: module, frame, class
+  41. Lisp concepts and their runtime objects
+  42. Worked generated structures
+  43. Forwarding stubs for optional and rest arguments
+
+
+1. WHY BYTECODE AT ALL
+======================
+
+Kawa compiles Scheme to JVM class files.  There is no interpreter loop
+for compiled code: a Scheme procedure becomes a Java method, a
+`define-simple-class` becomes a Java class, a module becomes a class with
+a `run` method.  Everything the language promises at run time -- tail
+calls, dynamic binding, generic arithmetic, `try-catch`, `dynamic-wind` --
+is expressed as ordinary JVM instructions plus calls into gnu.* runtime
+procedures.
+
+Two consequences follow, and they explain most of the code in
+gnu.bytecode:
+
+  * the emitter must be exact.  The JVM verifies every class file before
+    it runs it, and verification is a static proof over the instruction
+    stream.  A missing stack map frame is not a warning; it is a
+    VerifyError at class load, before any Scheme code executes.
+  * the emitter must be incremental.  Kawa emits code while it is still
+    discovering types: a branch target is known before its offset is, a
+    constant is referenced before the pool is written, a class may
+    reference a class that is being generated in the same compilation and
+    has no .class file yet.  Hence labels, fixups and a deferred write.
+
+
+2. THE CONTAINER: A .CLASS FILE, FIELD BY FIELD
+================================================
+
+JVMS 4.1 gives the layout.  A class file is a sequence of big-endian
+records, with no padding and no alignment except inside two switch
+instructions:
+
+  u4             magic                    always 0xCAFEBABE
+  u2             minor_version
+  u2             major_version            52 = Java 8, 55 = Java 11, 65 = Java 21
+  u2             constant_pool_count       one more than the number of entries
+  cp_info        constant_pool[count-1]    variable-size records, see 3
+  u2             access_flags
+  u2             this_class               index of a CONSTANT_Class
+  u2             super_class              index, or 0 for java/lang/Object
+  u2             interfaces_count
+  u2             interfaces[interfaces_count]
+  u2             fields_count
+  field_info     fields[fields_count]
+  u2             methods_count
+  method_info    methods[methods_count]
+  u2             attributes_count
+  attribute_info attributes[attributes_count]
+
+This tree compiles with source and target 8 (build.properties), so the
+classes it writes carry major version 52 and therefore must carry stack
+maps (see 10).  ClassType also has `getClassfileMajorVersion`, because
+classes read from the platform may be older and then must not get frames.
+
+Two details that bite:
+
+  * `super_class` is zero only for java/lang/Object (and for module-info,
+    JVMS 4.1).  An interface still has java/lang/Object as its super
+    class.  AsmClassWriter.writeHeader implements exactly that rule; a
+    NULL super name handed to ASM for anything but Object produces an
+    invalid file.
+  * `constant_pool_count` counts slots, not entries: CONSTANT_Long and
+    CONSTANT_Double occupy two slots, and the second slot is unusable
+    and must not be referenced.  Every index-based structure in the file
+    (descriptors, attributes, instructions) lives with that.
+
+In Kawa the class header is not a data structure of its own: ClassType
+carries `this_name`, `superClass`, `interfaces`, `access_flags`, and the
+writer derives the rest.  `this_name` is in internal form (slashes, no
+`.class`).  `writeHeader` in AsmClassWriter is the only place that knows
+the super-class exceptions above.
+
+
+3. THE CONSTANT POOL
+====================
+
+The pool is the file's symbol table: every class name, field name,
+method name, descriptor, string literal and numeric literal used anywhere
+in the file appears exactly once, addressed by a u2 index.  Tags
+(JVMS 4.4):
+
+  1  CONSTANT_Utf8                modified UTF-8 (a NUL is written as
+                                  C0 80; a supplementary character as its
+                                  two surrogates, three bytes each; no
+                                  four-byte forms)
+  3  CONSTANT_Integer             u4 signed
+  4  CONSTANT_Float               u4 IEEE-754 single
+  5  CONSTANT_Long                u8 signed, takes two slots
+  6  CONSTANT_Double              u8 IEEE-754 double, takes two slots
+  7  CONSTANT_Class               u2 name_index (a Utf8)
+  8  CONSTANT_String              u2 string_index (a Utf8)
+  9  CONSTANT_Fieldref            u2 class, u2 name_and_type
+ 10  CONSTANT_Methodref           u2 class, u2 name_and_type
+ 11  CONSTANT_InterfaceMethodref  u2 class, u2 name_and_type
+ 12  CONSTANT_NameAndType         u2 name, u2 descriptor (both Utf8)
+ 15  CONSTANT_MethodHandle        u1 reference_kind, u2 reference_index
+ 16  CONSTANT_MethodType          u2 descriptor
+ 17  CONSTANT_Dynamic             u2 bootstrap_method_attr_index, u2 name_and_type
+ 18  CONSTANT_InvokeDynamic       u2 bootstrap_method_attr_index, u2 name_and_type
+ 19  CONSTANT_Module              u2 name
+ 20  CONSTANT_Package             u2 name
+
+Kawa keeps a ConstantPool object on every ClassType.  It interns entries
+as the compiler asks for them.  The actual methods are:
+
+  addUtf8(String)                    CONSTANT_Utf8
+  addClass(ObjectType) / addClass(CpoolUtf8)
+                                     CONSTANT_Class
+  addString(String) / addString(CpoolUtf8)
+                                     CONSTANT_String
+  addInt(int)                        CONSTANT_Integer  (NOT addInteger)
+  addLong(long)                      CONSTANT_Long
+  addFloat(float)                    CONSTANT_Float
+  addDouble(double)                  CONSTANT_Double
+  addNameAndType(Method) / addNameAndType(Field)
+                                     CONSTANT_NameAndType
+  addMethodRef(Method)               CONSTANT_Methodref
+  addFieldRef(Field)                 CONSTANT_Fieldref
+  addMethodHandle(Method) or addMethodHandle(int kind, CpoolRef)
+                                     CONSTANT_MethodHandle
+
+There is no `addMethod` or `addField` method; those names do not exist and
+a patch that calls them will not compile.  Indices are assigned in
+insertion order, and the object doubles as a lookup table
+(`getPoolEntry(index)`); `getForced(index, tag)` is the reader's
+checked cast, not a general accessor.
+
+Important: since the ASM rewrite the pool is *not* what gets written.
+AsmClassWriter reads a pool index from the model, looks the entry up,
+and hands the *value* to ASM, which builds its own pool.  So:
+
+  * interning still matters inside Kawa, because the *Attr classes and
+    InnerClasses store raw indices and compare them;
+  * but no index from Kawa's pool ever reaches the file.  A raw attribute
+    body that embeds such an index would therefore be wrong -- that is
+    the reason for the MiscAttr policy in 19.
+
+Method handles and invokedynamic: Kawa can *represent* the pool entries
+(CpoolInvokeDynamic exists) but has no bootstrap-method model, so it
+cannot emit a valid invokedynamic.  See 20.
+
+
+4. MEMBERS: FIELDS AND METHODS
+==============================
+
+field_info:
+
+  u2 access_flags
+  u2 name_index
+  u2 descriptor_index
+  u2 attributes_count
+  attribute_info attributes[]
+
+method_info has the same shape, except the access flags may include
+ACC_SYNCHRONIZED, ACC_NATIVE, ACC_ABSTRACT and ACC_STRICT.
+
+Descriptors are the compact type language:
+
+  B byte   C char   D double   F float   I int   J long   S short
+  Z boolean
+  L<classname>;     reference type
+  [<type>           one array dimension
+  V                 void, methods only
+  (args)ret         method type
+
+`java.lang.String` is `Ljava/lang/String;`, `int[]` is `[I`,
+`String[][]` is `[[Ljava/lang/String;`.  Kawa's Type.getSignature
+produces these; AsmClassWriter hands descriptor strings to ASM, which
+parses them again.
+
+Access flags (JVMS 4.6, 4.5): public 0x0001, private 0x0002, protected
+0x0004, static 0x0008, final 0x0010, synchronized/super 0x0020, volatile
+0x0040, transient 0x0080 (fields), bridge 0x0040, varargs 0x0080,
+native 0x0100, interface/abstract 0x0200/0x0400, strict 0x0800,
+synthetic 0x1000, annotation 0x2000, enum 0x4000.  The same numeric
+values appear in `java.lang.reflect.Modifier`, which is why
+ClassFileInput can compare a class-file access word against
+`Class.getModifiers()` after masking with SHAPE_ACCESS_MASK (22).
+
+
+5. ATTRIBUTES: THE GENERAL SHAPE
+================================
+
+Every attribute, at class, field, method or code level, has the same
+envelope:
+
+  u2 attribute_name_index     Utf8 in the pool, e.g. "Code"
+  u4 attribute_length         length of the body, excluding these 6 bytes
+  u1 info[attribute_length]
+
+The name decides the interpretation.  Unknown names are legal: the JVM
+ignores them, but tools may not, so a writer must not silently drop an
+attribute it was asked to preserve.
+
+Attributes this tree can produce or preserve:
+
+  SourceFile            class      u2 sourcefile_index
+  SourceDebugExtension  class      raw UTF-8 debug text (JSR-45)
+  Signature             all        u2 signature_index (generics; erased)
+  InnerClasses          class      table of (inner, outer, name, flags)
+  EnclosingMethod       class      (class_index, method_index or 0)
+  ConstantValue         field      u2 constantvalue_index
+  Exceptions            method     table of u2 class indices (checked throws)
+  Code                  method     see 6
+  LineNumberTable       code       (start_pc, line_number) pairs
+  LocalVariableTable    code       (start_pc, length, name, desc, index)
+  LocalVariableTypeTable code      same, with a signature instead of a desc
+  StackMapTable         code       see 12
+  Deprecated            all        zero-length marker
+  Synthetic             all        zero-length marker
+  RuntimeVisible/InvisibleAnnotations, RuntimeVisibleParameterAnnotations,
+  AnnotationDefault     class/field/method/code, ASM-generated from the
+                        gnu.bytecode annotation attributes
+  BootstrapMethods      class      ASM-generated when needed; Kawa never
+                        emits invokedynamic, so it never appears here
+
+Kawa's model keeps attributes in an AttrContainer chain
+(ClassType/Field/Method/CodeAttr all extend it).  Typed subclasses exist
+for the ones it understands (SignatureAttr, InnerClassesAttr,
+LineNumberTableAttr, LocalVariableTableAttr, StackMapTableAttr,
+AnnotationsAttr, ...); everything else read from a class file lands in
+MiscAttr with the raw body.  The writer translates the typed ones and
+refuses to pass through non-empty MiscAttr bodies (19).
+
+
+6. THE CODE ATTRIBUTE
+=====================
+
+The body of a Code attribute (JVMS 4.7.3):
+
+  u2 max_stack
+  u2 max_locals
+  u4 code_length
+  u1 code[code_length]
+  u2 exception_table_length
+  { u2 start_pc; u2 end_pc; u2 handler_pc; u2 catch_type; } exception_table[]
+  u2 attributes_count
+  attribute_info attributes[]
+
+max_stack is the deepest the operand stack gets at any point in the
+method (in slots, and long/double count two).  max_locals is the number
+of local slots used, including the implicit `this` at slot 0 for instance
+methods and the parameters.
+
+Kawa's CodeAttr is the assembler that owns this body: `getCode()` is the
+byte array, `getCodeLength()` its used prefix, `getMaxStack()` and
+`getMaxLocals()` the limits it computed while emitting, `stackMap` the
+frames, plus `lines` (LineNumbersAttr), `locals` (LocalVarsAttr) and
+`exception_table`/`exception_table_length`.  After `processFixups` the byte array is final; the writer
+only decodes it.
+
+Instructions are byte-aligned except inside `tableswitch` and
+`lookupswitch`, which pad with 0 to a 4-byte boundary measured from the
+start of the method's code.  Offsets in branch instructions are relative
+to the opcode's own address (not the next instruction), signed 16 bits
+for the short forms.
+
+
+7. THE INSTRUCTION SET, AS THIS TREE USES IT
+=============================================
+
+JVMS chapter 6 defines 202 opcodes (0x00..0xC9).  AsmClassWriter's
+CodeTranslator has a case for every one of them; the ones Kawa actually
+emits, grouped by job:
+
+constants
+  0x01 aconst_null            0x02..0x08 iconst_m1..iconst_5
+  0x09/0x0a lconst_0/1        0x0b..0x0d fconst_0..2   0x0e/0x0f dconst_0/1
+  0x10 bipush  (s1)           0x11 sipush (s2)
+  0x12 ldc     (u1 pool ref)  0x13 ldc_w (u2)          0x14 ldc2_w (u2, long/double)
+
+loads and stores
+  0x15..0x19 iload lload fload dload aload          (u1 slot)
+  0x1a..0x2d the _0.._3 short forms (four per type)
+  0x36..0x3a istore lstore fstore dstore astore      (u1 slot)
+  0x3b..0x4e the _0.._3 short forms
+  0x2e..0x35 iaload..saload   0x4f..0x56 iastore..sastore
+  0x84 iinc (u1 slot, s1 delta)  -- the only read-modify-write instruction
+
+stack manipulation
+  0x57 pop  0x58 pop2  0x59 dup  0x5a dup_x1  0x5b dup_x2
+  0x5c dup2  0x5d dup2_x1  0x5e dup2_x2  0x5f swap
+
+arithmetic and conversion
+  0x60..0x83 iadd ladd fadd dadd isub lsub ... lxor   (per type, per op)
+  0x85..0x93 i2l i2f i2d l2i l2f l2d f2i f2l f2d d2i d2l d2f i2b i2c i2s
+  0x94..0x98 lcmp fcmpl fcmpg dcmpl dcmpg
+
+branches
+  0x99..0xa4 ifeq ifne iflt ifge ifgt ifle if_icmpeq..if_icmple  (s2)
+  0xa5/0xa6 if_acmpeq if_acmpne                                  (s2)
+  0xc6/0xc7 ifnull ifnonnull                                     (s2)
+  0xa7 goto (s2)   0xc8 goto_w (s4)
+  0xa8 jsr  (s2)   0xc9 jsr_w  (s4)   0xa9 ret (u1)   -- legacy subroutines
+
+switch
+  0xaa tableswitch   (0..3 pad, s4 default, s4 low, s4 high, s4 offsets)
+  0xab lookupswitch  (0..3 pad, s4 default, s4 npairs, {s4 match, s4 offset}*)
+
+objects and arrays
+  0xbb new (u2 class)          0xbc newarray (u1 atype: 4..11)
+  0xbd anewarray (u2 class)    0xc5 multianewarray (u2 class, u1 dims)
+  0xbe arraylength
+  0xb2..0xb5 getstatic putstatic getfield putfield (u2 fieldref)
+  0xc0 checkcast (u2 class)    0xc1 instanceof (u2 class)
+
+calls
+  0xb6 invokevirtual  0xb7 invokespecial  0xb8 invokestatic
+  0xb9 invokeinterface (u2 ifaceref, u1 count, u1 0)
+  0xba invokedynamic   (u2 invokedynamic-cp, u2 0, u2 0)
+  0xb1 return forms: 0xac ireturn 0xad lreturn 0xae freturn 0xaf dreturn
+  0xb0 areturn 0xb1 return
+
+exceptions and monitors
+  0xbf athrow   0xc2 monitorenter  0xc3 monitorexit
+
+prefix
+  0xc4 wide  -- widens one of iload/lload/fload/dload/aload/istore/...
+              iinc/ret to a u2 index (and iinc's delta stays s2)
+
+0x00 is `nop`, not unused.  0xca is `breakpoint`, 0xfe/0xff are
+`impdep1`/`impdep2`; none of these may appear in a class file.  0xcb..0xfd
+are unused opcodes.  See 31 for the full encoding table.
+
+Kawa emits the short forms through CodeAttr's emit helpers (which choose
+`iload` + index or `iload_0` automatically, and `ldc`/`ldc_w`/`ldc2_w`
+by constant kind).  CodeTranslator therefore has to decode both forms,
+and the `wide` prefix, even though Kawa itself would not emit a wide
+index in a method with fewer than 256 slots.
+
+
+8. BRANCH ENCODING, SWITCHES, AND WIDE
+======================================
+
+A branch operand is a signed offset in *bytes* from the opcode, not a
+target index and not relative to the next instruction.  `goto 0` means
+"jump to my own first byte", i.e. an infinite loop; `goto -3` from
+offset 100 jumps to 97.
+
+Consequences for an assembler:
+
+  * offsets are not known until the code is laid out, so every branch is
+    emitted with a placeholder and a Fixup, resolved in processFixups;
+  * a 16-bit offset cannot reach more than +32767/-32768, so a method
+    that grows past that needs goto_w (32-bit).  CodeAttr decides that at
+    fixup time; a target that is too far for the short form is rewritten
+    to the _w form and the code shifts, which is why layout happens once,
+    at the end.
+  * a branch to offset 0 is legal and does occur: a `let` loop whose body
+    is the first instruction of the method produces exactly that, and it
+    is the reason AsmClassWriter must keep a stack-map entry at offset 0
+    (18).
+
+`tableswitch` and `lookupswitch` are variable-length and aligned:
+padding is `(4 - ((pc + 1) % 4)) % 4` zero bytes, then the operands.
+`tableswitch` stores low/high and a dense array of offsets,
+`lookupswitch` stores npairs and sorted (match, offset) pairs.  A
+decoder must read the padding correctly or everything after the
+instruction is garbage; CodeTranslator's switch cases compute the
+padding from the pc, exactly as the JVMS prescribes, and then hand
+`visitTableSwitchInsn`/`visitLookupSwitchInsn` the default label, the
+bounds and the labels.
+
+Kawa's own use of switches: `case` in Scheme becomes lookupswitch for
+sparse keys and tableswitch for dense ranges (kawa/standard/case.java
+chooses); `(case-lambda ...)` dispatch likewise.  Hence both must be
+translatable.
+
+
+9. THE EXCEPTION TABLE
+======================
+
+Each entry says: if an exception is thrown at a pc in [start_pc, end_pc)
+(the end is exclusive) whose class is assignable to catch_type, continue
+at handler_pc with the exception object pushed on the stack.  catch_type
+0 means "any" (the finally path).
+
+The intervals are half-open and must not overlap improperly: the JVM
+requires handler ranges to be properly nested or disjoint, and the
+verifier checks the handler's frame against the frames of the covered
+range.
+
+Kawa's CodeAttr builds the table from its `try-catch` scopes; the writer
+translates it with `mv.visitTryCatchBlock(start, end, handler, type)`,
+where start/end/handler are ASM Labels for the pcs.  Because the covered
+range is a *range*, the labels for start_pc and end_pc must exist even
+when no instruction sits exactly there: collectLabels marks them
+explicitly for that reason.
+
+The handler's stack map frame is a frame like any other, but with one
+extra stack item (the thrown object).  That is what
+`same_locals_1_stack_item` is for, and the commonest frame encoding in
+compiled Scheme code with `try`.
+
+
+10. VERIFICATION: WHY STACKMAPTABLE EXISTS AT ALL
+=================================================
+
+Before class file version 50, the JVM verified methods by *inference*:
+it abstractly interpreted every path from the entry, merging states at
+join points, and rejected the method if a merge failed or if any
+instruction could be reached in an inconsistent state.  Inference is
+expensive (it is a data-flow fixpoint over the whole method) and, worse
+for us, it can fail on code that is perfectly fine for a particular
+subclass hierarchy because the merge is computed from whatever classes
+are loadable then.
+
+From version 50 on (JVMS 4.10.1), verification is *type checking*: the
+compiler must supply, for every point where control can arrive from more
+than one place, the exact frame -- the types of the local slots and of
+the operand stack -- and the verifier only checks that each instruction
+transforms the declared frames into the declared frames.  No fixpoint,
+no inference, and the answer does not depend on what is loaded later.
+
+That is the deal: the writer promises the frames, the JVM checks them.
+A missing frame is not repaired by the verifier; it is an error, and the
+error message names the offset: "Expecting a stackmap frame at branch
+target N".
+
+Kawa emits class files of version 52, so it is in the type-checking
+world: CodeAttr must compute frames (15), and the writer must reproduce
+them exactly (18).
+
+
+11. VERIFICATION TYPES AND FRAMES
+=================================
+
+A verification type (JVMS 4.10.1.2) is a tag plus a payload:
+
+  0  Top                  unusable slot (the second half of a long/double,
+                          or a slot that is dead at this point)
+  1  Integer              int, short, byte, char, boolean -- all collapsed
+  2  Float
+  3  Double
+  4  Long
+  5  Null                 the null type; assignable to any reference
+  6  UninitializedThis    `this` before the superclass constructor ran
+  7  Object(cp_index)     a reference type, named by a CONSTANT_Class
+  8  Uninitialized(offset) an object created by `new` at `offset`, before
+                          its constructor was invoked
+
+A frame is (locals[], stack[]).  locals has one entry per local slot,
+including the implicit `this` and the parameters; a long or double
+occupies two entries, the second being Top.  stack has one entry per
+*value*, so a long on the stack is one entry, not two.
+
+The initial frame of a method is fixed by its descriptor:
+
+  * static method (I)V: locals = [Integer]
+  * instance method: locals = [Object(this class), ...]
+  * constructor: locals[0] = UninitializedThis, not Object -- except
+    java.lang.Object's own `<init>`, which has no superclass call to
+    wait for and therefore starts with Object
+
+That last case is why constructors are special: until `invokespecial
+super.<init>` runs, `this` may not be used as an ordinary object.  The
+verifier tracks it with UninitializedThis, and after the super call the
+frame's locals[0] becomes Object.  For `new X` the verifier tracks the
+offset of the `new` instruction as Uninitialized(offset) until `<init>`
+is invoked on that particular value.
+
+Kawa's CodeAttr frame model uses Type objects instead: a slot holding
+`long` or `double` is followed by Type.voidType as the sentinel for Top,
+UninitializedThis is represented by the "this" type of the constructor,
+and Object types are the same ClassType/ArrayType the compiler uses
+everywhere.  AsmClassWriter converts those into ASM's frame API form
+(F_FULL takes an Object[] of ASM Types, Strings, Labels, or
+Opcodes.TOP/INTEGER/...).
+
+
+12. THE COMPRESSED FRAME ENCODING (JVMS 4.7.4)
+==============================================
+
+StackMapTable's body is:
+
+  u2 number_of_entries
+  stack_map_frame entries[]
+
+Entries are in strictly increasing offset order, and each one is
+described *relative to the previous one*:
+
+  offset_delta = frame_offset - previous_frame_offset - 1
+
+with previous_frame_offset initialised to -1.  Therefore the first
+entry's delta is its absolute offset, and a frame at offset 0 has delta
+0.
+
+The frame kinds (their first byte decides):
+
+  0..63     same_frame                       delta = type; locals as
+                                             before; stack empty
+  64..127   same_locals_1_stack_item         delta = type-64; one
+                                             verification_type_info
+  247       same_locals_1_stack_item_extended delta = u2; one type
+  248..250  chop_frame                       delta = u2; remove
+                                             k = 251-type (1..3) locals
+  251       same_frame_extended              delta = u2; locals as before
+  252..254  append_frame                     delta = u2; append
+                                             k = type-251 (1..3) locals,
+                                             each a type_info
+  255       full_frame                       delta = u2; u2 nlocals,
+                                             types, u2 nstack, types
+
+Notes that matter when writing a re-encoder:
+
+  * same/chop/append are *deltas against the previous entry*, not
+    absolute lists.  A correct encoder must therefore track the previous
+    frame's locals; it cannot emit an append without knowing what it is
+    appending to.
+  * an append/chop may add or remove at most 3 locals; a bigger change
+    must be a full_frame.
+  * the first entry has no previous frame, so an encoder that emits
+    append/chop/same as its first entry is writing a frame relative to
+    the *implicit* initial frame; ASM synthesises that implicit frame
+    from the descriptor, and rejects a chop/append that would take the
+    locals below zero (IllegalStateException).
+  * a frame is needed at every branch target and every exception handler
+    entry; no frame is needed where control cannot arrive from two
+    places.
+
+
+13. WHAT THE VERIFIER DEMANDS, FRAME BY FRAME
+=============================================
+
+Rules a producer must satisfy, all of them checked before the class runs:
+
+  1. Every instruction that is the target of a branch, a switch case, or
+     an exception handler must have a frame, and the frame must appear at
+     that instruction's offset.
+  2. The frames must be consistent: an instruction may only be executed
+     if the frame at that point is assignable to what the instruction
+     requires.  Merging two paths does not merge types lazily -- both
+     paths must be assignable to the declared frame, or verification
+     fails with "Inconsistent stackmap frames at branch target N".
+  3. `this` in a constructor is UninitializedThis until the super call;
+     using it earlier (e.g. passing it to a method) is a verify error.
+  4. `new` produces Uninitialized(offset); `invokespecial <init>` on that
+     value turns it into Object; storing it in a field or returning it
+     before that is an error.
+  5. long/double take two local slots with Top in the second; on the
+     stack they are one value.  A frame that lists Long followed by
+     Integer in locals is malformed.
+  6. The handler's frame has the exception on top of the stack, unless
+     catch_type is 0 (then it is Throwable).
+  7. Dead code is allowed but must be unreachable and, if it is a branch
+     target, must have a frame.
+
+The last one is the reason a `goto` back to offset 0 needs an entry at
+offset 0: offset 0 is the target of a branch, so it is not "the implicit
+parameter frame" any more; the verifier wants a declared frame there.
+
+
+14. KAWA'S MODEL BEFORE THE WRITER RUNS
+=======================================
+
+ClassType: a class being built or read.  `this_name`, `superClass`,
+`interfaces`, `access_flags`, `fields` (a Field chain), `methods` (a
+Method chain), `constants` (ConstantPool), `SourceFile`, and attribute
+links.  `writeToStream` calls `doFixups`, then hands the whole object to
+AsmClassWriter, then marks ADD_FIELDS_DONE/ADD_METHODS_DONE/
+ADD_ENCLOSING_DONE so a second call does not duplicate members.
+
+Method: name, descriptor (`getSignature`), access flags, `code`
+(CodeAttr or null), attributes.  `startCode` allocates the CodeAttr;
+`processFixups` finalises it.
+
+Field: name, type, flags, constant value, attributes.
+
+CodeAttr: the assembler.  It owns
+
+  * `code` (byte[]), `PC` (the next free offset; `getCodeLength()`
+    returns it);
+  * `SP` (current depth in words), `stack_types`, `local_types`, and the
+    private `max_stack`/`max_locals` exposed by the getters;
+  * `fixup_offsets`/`fixup_labels`/`fixup_count` for branches, switches
+    and exception ranges, plus `exception_table` and
+    `exception_table_length`;
+  * `locals` (LocalVarsAttr) and `lines` (LineNumbersAttr);
+  * `stackMap` (StackMapTableAttr) -- the frame bytes, or null when the
+    class file version is below 50 (the constructor sets
+    GENERATE_STACK_MAP_TABLE and DONT_USE_JSR from the version).
+
+Every `emitXxx` writes opcode bytes and adjusts `SP`/`stack_types`; a
+wrong adjustment does not fail here, it fails in the verifier.  That is
+why 15 and 25 exist.
+
+`Attribute.assignConstants` and the `*Attr` classes store constant-pool
+indices, so the pool must be complete before they are read; doFixups
+runs `assignConstants` at the right moment.
+
+
+15. HOW CODEATTR COMPUTES FRAMES
+================================
+
+CodeAttr does not compute frames by re-walking the finished instruction
+stream, and it does not call ASM.  The assembler already knows the type
+state at every point because it maintains it while emitting:
+`local_types` holds one Type per local slot (the second slot of a
+long/double is null), and `stack_types` with `SP` holds the operand
+stack (a long/double is pushed as a `Type.voidType` sentinel followed by
+the value, so the pair counts as two words).  Frames are snapshots of
+that state, attached to labels:
+
+  * when a branch is emitted, `emitGoto`/`emitTransfer` call
+    `target.setTypes(this)`, copying the current locals and stack into
+    the label;
+  * `Label.define` does the same when it lays out a reachable label, then
+    copies the merged state back into CodeAttr; an unreachable
+    definition instead drops locals that are not live slots;
+  * a second contribution to the same label is merged by
+    `Label.setTypes`: the stacks must have the same length, and each
+    slot is replaced by `Type.lowestCommonSuperType`.  A start-of-block
+    label also registers type-change listeners, so a local narrowed on
+    one path cannot leave a more specific type behind for a later path;
+  * `emitTryStart` creates the handler label with the try block's entry
+    locals and a one-entry stack holding the catch type (or `Throwable`
+    when catch_type is 0), and makes that the current state -- this is
+    the extra stack item a handler frame carries.
+
+A label receives a frame only if a fixup marked it
+(`needsStackMapEntry`, set by a goto/jsr/conditional transfer and by a
+switch case), or if it is a handler start, and only if it is actually
+used.  Offset 0 is not inherently special: it becomes a frame site when
+a backward branch targets it.
+
+`processFixups` emits the frames in increasing position, as
+`StackMapTableAttr.emitStackMapEntry` requires; labels landing on the
+same offset are merged into `pendingStackMapLabel` first.  The encoding
+is JVMS 4.7.4:
+
+  * `offset_delta = label.position - prevPosition - 1`, with
+    prevPosition starting at -1, so the first entry stores its absolute
+    offset (0 for offset 0);
+  * locals are re-encoded from `label.localTypes`; a null second slot is
+    skipped, and tag 3/4 consumes the following slot;
+  * the stack is re-encoded from `label.stackTypes`; a
+    `Type.voidType` sentinel makes the encoder take the following type
+    and emit it once, which is how a long/double becomes one stack item;
+  * the encoded lists are compared with the previous entry: equal
+    locals and an empty stack -> same_frame; equal locals and one stack
+    item -> same_locals_1_stack_item; an append or chop of at most three
+    slots with an empty stack -> append/chop; anything else ->
+    full_frame.  The extended variants are used when offset_delta does
+    not fit in six bits.
+
+The result is a byte array (StackMapTableAttr.data, with a two-byte
+entry count at the front) that is already a valid StackMapTable body.
+Before the ASM rewrite this array was copied into the class file
+verbatim.  Now AsmClassWriter decodes it and re-encodes it (18) -- the
+bytes are the same information, but ASM wants visitFrame calls, not a
+blob.
+
+Frames are only computed for class file versions >= 50.  For older
+versions (and for classes read from the platform that were compiled that
+way) there is no StackMapTable and the verifier infers.
+
+
+16. ASMCLASSWRITER: THE REPLAY PIPELINE
+=======================================
+
+AsmClassWriter is a package-private final class with one entry point:
+
+  static byte[] write (ClassType ctype)
+
+It refuses a ClassType without a name (ClassFormatError), then builds
+`new ClassWriter(0)` and calls, in this order:
+
+  write()              the three top-level groups, then visitEnd/toByteArray
+  writeHeader          visit(version, access, name, signature, super,
+                       interfaces), then the class-level group:
+                         writeSource           visitSource(file, debug)
+                         writeEnclosingMethod  visitOuterClass(owner, name,
+                                               descriptor)
+                         writeClassAnnotations visitAnnotation /
+                                               visitTypeAnnotation
+                         writeRawClassAttributes zero-length markers only
+                         writeInnerClasses     visitInnerClass(inner, outer,
+                                               simpleName, access)
+  writeFields          visitField(...) + ConstantValue + attributes
+  writeMethods         visitMethod(...) then, if code != null, a CodeTranslator
+  cw.visitEnd()        and toByteArray()
+
+For each method with a body, CodeTranslator.translate() does:
+
+  mv.visitCode()
+  collectLabels()            mark every pc a branch/switch/handler/scope uses
+  collectLineNumbers()       pc -> line
+  collectStackMapFrames()    decode StackMapTable into frames (18)
+  writeExceptionTable()      visitTryCatchBlock for each entry
+  writeInstructions()        decode code[] and replay (17)
+  writeLocalVariables()      visitLocalVariable for each Scope/Variable
+  writeRawCodeAttributes()   zero-length markers only
+  mv.visitMaxs(code.getMaxStack(), code.getMaxLocals())
+
+Order matters in two places: labels must exist before instruction
+replay reaches them (a backward branch would otherwise create a Label
+after its position), and the stack-map frames must be visited between
+the visitLabel of their offset and the instruction at that offset.
+
+Why `ClassWriter(0)`: the constructor accepts only COMPUTE_MAXS and
+COMPUTE_FRAMES.  COMPUTE_MAXS ignores the values passed to visitMaxs and
+recomputes them -- harmless in theory, but it would hide a bug in
+CodeAttr rather than report it, and it costs a data-flow pass per
+method.  COMPUTE_FRAMES ignores every visitFrame call and recomputes the
+frames from scratch; it would have to guess the super classes of classes
+that are being generated in this same compilation and have no class file
+yet, and a too-wide guess (Object) is rejected by the verifier at the
+use site.  Zero is the documented way to say "what I visit is final".
+
+ASM assigns the constant-pool indices, encodes branches (choosing
+goto/goto_w by distance), lays out switches with the right padding,
+writes the Code attribute framing, and emits StackMapTable from the
+frames.  The writer never computes an offset itself.
+
+
+17. REPLAYING INSTRUCTIONS: OPCODE BY OPCODE
+============================================
+
+CodeTranslator is an `implements Opcodes` class holding code, mv,
+constants, the byte array and its length.  writeInstructions walks pc
+from 0 to length:
+
+  * at each pc, if it is a label offset, `visitLabelAt(pc)` is called
+    first: visitLabel, then the frame, then the line number (that order
+    is what ClassReader produces and what ASM expects);
+  * then the opcode switch maps the opcode and its operands to one
+    MethodVisitor call;
+  * the pc advances by the instruction's length, computed in the same
+    switch.
+
+Translation rules worth stating:
+
+  * constants: `ldc`/`ldc_w`/`ldc2_w` look the index up in Kawa's pool
+    (`constants.getPoolEntry(index)`) and hand ASM the *value*
+    -- Integer, Float, Long, Double, String, Type, Handle or MethodType.
+    A CONSTANT_Class whose name begins with `[` becomes an ASM array
+    Type; any other class becomes `Type.getObjectType`.
+  * loads/stores: the `_0.._3` short forms are decoded into `(opcode,
+    index)` pairs and replay as `visitVarInsn(op, slot)`; `wide`
+    prefixes widen the index and are consumed.
+  * `iinc` becomes visitIincInsn(slot, delta); the wide form widens both
+    fields as JVMS requires.
+  * branches: every target is turned into an ASM Label via
+    `labelAt(target)`; because collectLabels pre-marked all targets, the
+    Label already exists and has a position when the branch is visited.
+  * switches: padding is computed from the pc, then
+    visitTableSwitchInsn(low, high, dflt, labels...) or
+    visitLookupSwitchInsn(dflt, keys, labels).
+  * field access: getstatic/putstatic/getfield/putfield decode the pool
+    entry into (owner, name, descriptor) and call visitFieldInsn.
+  * calls: invokevirtual/invokespecial/invokestatic/invokeinterface
+    decode to (owner, name, descriptor).  invokeinterface also carries
+    the argument-slot count and a mandatory zero byte; both are dropped
+    and ASM recomputes the count from the descriptor.  `invokedynamic`
+    throws (20).
+  * `new`/`anewarray`/`checkcast`/`instanceof`/`multianewarray` pass the
+    class name from the pool.
+  * `newarray` passes the primitive atype code (4..11) to
+    visitIntInsn(NEWARRAY, atype).
+  * returns and athrow are argument-less; monitor and stack ops likewise.
+
+Opcode values that ASM's Opcodes interface does not name (LDC_W=19,
+LDC2_W=20, WIDE=196, GOTO_W=200, JSR_W=201) are declared as constants in
+CodeTranslator so the decoder stays a straight switch on the JVMS
+numbers.
+
+Legacy subroutines (jsr/ret, used by inlined finally in old class files)
+are decoded and replayed like branches; Kawa itself only emits them for
+class file versions below 50, where no stack maps exist.
+
+
+18. REPLAYING FRAMES: DECODE, THEN RE-ENCODE COMPRESSED
+======================================================
+
+collectStackMapFrames reads StackMapTableAttr.data (the Kawa-encoded
+body) and turns it back into frames:
+
+  * a two-byte count header is skipped; `attr.numEntries` gives the
+    count;
+  * FrameCursor provides u1/u2 reads over the byte array;
+  * the first byte selects the frame kind exactly as in 12; chop/append
+    adjust the running locals list (truncateLocals/appendLocals), full
+    replaces it;
+  * verification types are decoded by readVerificationType: tag 7 is a
+    constant-pool Class index, tag 8 is an offset that becomes an ASM
+    Label for the corresponding `new`; tags 0..6 map to
+    Opcodes.TOP/INTEGER/FLOAT/DOUBLE/LONG/NULL/UNINITIALIZED_THIS.
+
+Then each frame is visited with visitStackMapFrame, in compressed form
+(F_SAME, F_SAME1, F_APPEND, F_CHOP, F_FULL) -- the form MethodVisitor
+prescribes for a translator that already knows the contents, and the
+form ClassReader emits.  The rules it applies:
+
+  * the first frame: if it has an empty stack and its locals equal the
+    parameter frame decoded from the descriptor (initialFrameLocals),
+    emit F_SAME.  That reproduces exactly what CodeAttr wrote for a
+    branch target at offset 0 (same_frame(0)).  Anything else is F_FULL.
+  * later frames: equal locals and empty stack -> F_SAME; equal locals
+    and one stack item -> F_SAME1; pure append of 1..3 locals with empty
+    stack -> F_APPEND with just the added types; pure chop of 1..3 with
+    empty stack -> F_CHOP with the count; everything else -> F_FULL.
+  * the previous frame's locals are tracked in lastFrameLocals; a
+    samePrefix() test decides whether a difference is a pure append or
+    chop.
+
+Two traps this code exists to avoid:
+
+  * an entry at offset 0 must not be dropped.  A `goto` back to offset 0
+    makes offset 0 a branch target, and the verifier then demands a
+    declared frame there.  Dropping it (on the theory that "the parameter
+    frame is implicit") produces the VerifyError "Expecting a stackmap
+    frame at branch target 0" -- a real failure that this tree hit and
+    then fixed.
+  * with F_NEW (the uncompressed form) ASM synthesises the implicit
+    initial frame at the first visitFrame; if that first frame were an
+    append or a chop, the synthesis would throw IllegalStateException.
+    Emitting the compressed form and choosing F_SAME for the parameter
+    frame avoids both the synthesis and the exception.
+
+ASM then writes the table: it re-computes the deltas from the Labels'
+positions, applies the same compression rules, and emits the
+StackMapTable attribute.  The bytes differ from CodeAttr's original
+array only in that ASM may choose a different-but-equivalent kind (for
+example same_frame_extended where the delta exceeds 63); the frames
+themselves are identical, which is what the verifier checks.
+
+
+19. REPLAYING ATTRIBUTES, AND THE MISCATTR POLICY
+=================================================
+
+Typed attributes are translated one by one:
+
+  SourceFileAttr        -> visitSource
+  SourceDebugExtAttr    -> visitSource's second argument (its bytes are
+                           UTF-8, decoded with StandardCharsets.UTF_8)
+  SignatureAttr         -> visit(..., signature, ...) or visitField/
+                           visitMethod signature argument
+  InnerClassesAttr      -> visitInnerClass for each entry, with the
+                           constant-pool Class entries resolved to names
+  EnclosingMethodAttr   -> visitOuterClass(owner, name, descriptor)
+  ConstantValueAttr     -> visitField's value argument
+  ExceptionsAttr        -> visitMethod's exceptions array
+  LineNumberTableAttr   -> visitLineNumber(line, startLabel)
+  LocalVariableTableAttr-> visitLocalVariable(name, desc, signature,
+                           startLabel, endLabel, slot)
+  StackMapTableAttr     -> frames (18); the attribute itself is never
+                           copied raw, ASM generates it
+  RuntimeAnnotationsAttr and the parameter/annotation-default variants
+                        -> visitAnnotation / visitParameterAnnotation /
+                           visitAnnotationDefault, with
+                           AnnotationVisitor calls for element-value pairs.
+                           For parameter annotations the writer first calls
+                           visitAnnotableParameterCount(entries.size(),
+                           visible): the class file may declare fewer
+                           annotable parameters than the descriptor has
+                           (synthetic parameters are excluded), and without
+                           that call ASM would assume the descriptor count.
+  DeprecatedAttr, SyntheticAttr -> zero-length raw attributes
+
+Everything else is MiscAttr (or an unknown Attribute subclass).  The
+policy is deliberately strict:
+
+  * a raw attribute body may contain constant-pool indices of the class
+    it came from.  ASM builds a *different* pool, so copying the body
+    verbatim would produce a file whose indices point at unrelated
+    entries -- a silently corrupt class file, worse than a loud refusal;
+  * therefore only zero-length bodies are re-emitted (Deprecated and
+    Synthetic, whose attribute_length the JVMS requires to be zero:
+    4.7.15 and 4.7.8).  Any other attribute with a body throws
+    ClassFormatError naming it, from rawAttribute();
+  * attributes ASM generates itself (Code, StackMapTable,
+    BootstrapMethods) are never passed through raw, or they would be
+    duplicated.
+
+Nothing is dropped silently.  A user who sees ClassFormatError for an
+attribute name knows the class came from a producer that emits an
+attribute this tree cannot translate, and can decide what to do
+(patch the model, or read the class with readClassTypeRaw and not write
+it back).
+
+
+20. WHAT THE WRITER REFUSES, AND WHY
+====================================
+
+Two hard limits, both deliberate:
+
+  invokedynamic (0xBA)
+    Kawa's model has CpoolInvokeDynamic (bootstrap-method index plus a
+    NameAndType) but no BootstrapMethods attribute model: no method
+    handle for the bootstrap, no static arguments, no way to add the
+    constant-pool entries ASM needs.  Emitting the instruction without
+    that attribute would produce a class file that fails at link time.
+    CodeTranslator therefore throws UnsupportedOperationException.  Kawa
+    does not emit invokedynamic itself (it uses ordinary virtual calls
+    and MethodProc dispatch), so the refusal is a guard, not a limitation
+    on the language.
+
+  non-empty raw attributes
+    See 19.  ClassFormatError, not a silent drop.
+
+Not refused, but out of scope:
+
+  * module-info classes.  writeHeader handles ACC_MODULE (no super
+    class), because reading platform classes can produce one; Kawa does
+    not generate modules itself.
+  * class file versions above 52.  The writer visits whatever major
+    version CodeAttr recorded, so a caller can raise it; frames are still
+    required from 50 up, and ASM does not care about the exact version.
+
+
+21. READING A CLASS FILE: CLASSFILEINPUT
+========================================
+
+gnu.bytecode can also go the other way: parse a .class file into a
+ClassType without loading the class into the JVM.  The classic
+constructor is used in this tree by the dump and ListCodeSize tools and
+by PrimProcedure's disassembly.  The policy entry points
+(readClassType/readClassTypeRaw) have no production caller; tests/reader.scm
+is their only caller.  The compiler resolves ordinary imports through
+Type.lookupType and the platform loader.  The policy is still part of the
+public surface, and the rules below are what a caller gets -- with two
+implementation gaps, B-23 and B-24, stated at the end of this chapter.
+
+The intended path is:
+
+  bytes -> ClassReader            (ASM parses the file, checks its magic)
+        -> isPlatformName?        (see 22)
+        -> shapeOf(reader, name)  (fingerprint: 22)
+        -> resolve(name, shape)   (pick a namespace name, maybe reuse)
+        -> ClassRemapper          (rewrite every name in the file)
+        -> parse                  (ClassFileInput's own reader)
+        -> register               (install in Type.mapNameToType)
+
+`register` is currently a no-op for every relocated class: it tests the
+new name with the same isPlatformName predicate that contains
+`gnu/kawa/runtime/`, so it returns null before installing anything (B-23).
+The path therefore produces a stable *name* but not a reusable object.
+
+`parse` is the historical DataInputStream reader in this class: magic,
+versions, constant pool, class info, fields, methods, attributes.  It is
+kept because it builds Kawa's own Type objects with Kawa's own attribute
+classes (MiscAttr for unknown bodies), which is what the compiler wants
+to see; ASM is used for the *rewriting*, not for the parsing.
+
+Two entry points:
+
+  readClassType(InputStream)            relocate = true
+  readClassType(InputStream, boolean)   relocate = false parses verbatim
+  readClassType(byte[], boolean)        the in-memory form used by the
+                                        policy code
+  readClassTypeRaw(byte[])              parse only, no policy, no
+                                        registration
+
+`relocate = false` exists for callers that must introspect a class that
+also exists, under its own name, in the running JVM: the namespace copy
+would be a different name and could not be linked to the platform class.
+
+`ClassFileInput(ClassType, InputStream)` remains the classic constructor
+that fills a caller-supplied ClassType; readClassType is the policy
+layer on top.
+
+
+22. THE RUNTIME NAMESPACE AND THE COLLISION RULE
+================================================
+
+Every class read through the policy lands in
+
+  gnu.kawa.runtime.<original name>
+
+so `foo.Bar` becomes `gnu.kawa.runtime.foo.Bar`.  Reasons:
+
+  * a class read from a .class file is a *description*, not the class
+    itself.  Loading it under its real name would collide with the real
+    class if that one is ever loaded by the platform loader, and a
+    ClassType is not a java.lang.Class anyway;
+  * a private, uniform namespace makes the registry predictable: every
+    read class has exactly one home, and `Type.lookupType` cannot be
+    confused by two descriptions of the same name from different files.
+
+The whole file is rewritten with ClassRemapper before parsing, so the
+class's own name, its super types, descriptors, signatures, stack-map
+frames, annotations, and every instruction operand agree on the new name.
+A class file is full of self-references; rewriting only `this_class`
+would leave a file that describes a class whose methods mention a
+different class.
+
+The collision rule:
+
+  * `shapeOf` computes a fingerprint from the class's access bits
+    (masked by SHAPE_ACCESS_MASK: public, final, interface, abstract,
+    annotation, enum -- the bits whose values are shared by the class
+    file and java.lang.reflect.Modifier, so a loaded class and a read
+    class can be compared), its super class and interfaces, and the
+    name/descriptor sets of its fields and methods.  It is not a hash of
+    the whole file: two classes with the same shape are the same class
+    for every purpose the compiler has.
+  * `resolve` asks for `gnu.kawa.runtime.<name>`; if that name is free,
+    it is allocated.  If it is already allocated for a class with the
+    *same* shape, the name is returned unchanged and `lookup` also asks
+    Type.lookupType for an existing object; in this tree that object is
+    never installed, so the caller parses again and gets a different
+    ClassType with the same name (B-23).  If the name is taken by a
+    different shape, `Bar$_1` is tried, then `Bar$_2`, up to `$_999`;
+    when one is free it is allocated.
+  * `register` is intended to install the parsed class in
+    Type.mapNameToType and, if a different ClassType already sits there
+    with the same shape, return that one instead.  It does not: its first
+    test is `isPlatformName(internal)`, the relocated name begins with
+    `gnu/kawa/runtime/`, and that prefix is in PLATFORM_PREFIXES, so it
+    returns null before the registry is touched.  The allocation maps
+    still keep names unique; the registry does not get an entry.
+  * raw parsing has no relocation and no explicit registration, but a
+    descriptor that names the class itself makes Type.getType create and
+    register an empty ClassType under that name while the real parsed
+    ClassType is never installed (B-24).  This is a registry-cleanliness
+    defect, not a misparse of the file.
+  * fingerprints canonicalise the class's own name to the placeholder
+    `<self>` (in names and in descriptors, arrays included), so a copy
+    that was renamed `$_N` is still recognised as the same class when it
+    is read again.
+
+Platform names are never relocated: `java/`, `javax/`, `jdk/`, `sun/`,
+`com/sun/`, `org/w3c/`, `org/xml/`, `org/objectweb/asm/`, and anything
+already inside `gnu/kawa/runtime/`.  They belong to the platform loader;
+a private copy under another name could not be linked to them, and the
+platform class is the authority anyway.
+
+Known ordering caveat: a reference to a class that has not been read yet
+is rewritten to its namespace name without any suffix.  If that class
+later collides and gets `$_1`, references written earlier still name the
+unsuffixed class.  Load order therefore matters for colliding classes;
+in the normal case (no collision) the mapping is stable.
+
+Scope: this policy governs the *reading* path only.  Classes Kawa
+generates itself and hands to ArrayClassLoader keep their original
+names, because the compiler's module identity depends on class name ==
+module name (INTERNAL-MANUAL 14).  The same is true of ZipLoader, which
+serves compiled libraries by name.
+
+Thread safety: allocatedShapes and relocatedNames are
+ConcurrentHashMap, and resolve() and register() are synchronized on the
+same monitor, because a class can be read while another thread compiles.
+CallContext-style thread-local state does not exist here; the shared
+mutable state is the two allocation maps plus Type.mapNameToType, and the
+lock covers only the allocation/registration pair, not the whole registry.
+
+Two implementation gaps, both source-visible and both recorded in
+INTERNAL-MANUAL 18.3:
+
+B-23  register() is unreachable for relocated classes.  It begins:
+
+        String internal = internalize(ctype.getName());
+        if (isPlatformName(internal))
+            return null;
+
+PLATFORM_PREFIXES includes RUNTIME_NAMESPACE_INTERNAL ("gnu/kawa/runtime/"),
+so every relocated name tests as a platform name and register returns
+without storing the ClassType.  Consequences:
+
+  * a second read with the same shape does not take the `reuse` branch:
+    lookup returns the allocated name, but Type.lookupType answers null;
+  * readClassType therefore returns a fresh object each call, although
+    the name is stable (allocatedShapes prevents a `$_1` suffix);
+  * the "same shape reuses the existing object" row in the collision
+    table is dead code.
+
+The intended fix is a predicate split: `isPlatformName` should mean
+"never relocate" and be applied to the original name; registration should
+mean "do not install a real platform class" and should exempt the
+namespace.  Do not simply delete the namespace from PLATFORM_PREFIXES --
+that would make already-relocated input get relocated again.
+
+B-24  raw parsing publishes a placeholder.  parse() creates a new
+ClassType and fills it, but does not register it.  If a field or method
+descriptor names the class itself, the descriptor parser calls
+Type.getType, which creates an empty ClassType for that name and registers
+it in Type.mapNameToType.  The real parsed ClassType is never installed,
+so a later lookup sees an empty description.  This is a registry-cleanliness
+defect; the parsed members are correct.  A robust fix needs a
+"being parsed" guard or a temporary registry entry that is replaced by the
+real type, not a deletion of the placeholder after the fact (another
+thread may have seen it).
+
+
+23. WORKED EXAMPLES
+===================
+
+Example A: a method with no branches needs no frames.
+
+  (define (twice x) (* 2 x))         ;;  static int twice(int)
+
+  iload_0
+  iconst_2
+  imul
+  ireturn
+
+  max_stack 2, max_locals 1, no exception table, no StackMapTable.
+
+Example B: a loop, one frame at the back edge.
+
+  static int sum(int n) {
+      int s = 0;
+      for (int i = 1; i <= n; i++) s += i;
+      return s;
+  }
+
+  iconst_0 / istore_1
+  iconst_1 / istore_2
+  loop: iload_2 / iload_0 / if_icmpgt end
+        iload_1 / iload_2 / iadd / istore_1
+        iinc 2, 1
+        goto loop
+  end:  iload_1 / ireturn
+
+  At `loop` (a branch target) the frame is locals [Integer(n), Integer(s),
+  Integer(i)], stack empty.  The first entry's offset_delta is the offset
+  of `loop` itself.  Kawa's encoder would write same_frame(loop_offset)
+  because the locals equal the previous frame's.
+
+Example C: try-catch, a handler frame with one stack item.
+
+  (try (f) (catch java.lang.Exception e -1))
+
+  The handler starts with `astore` of the exception; its frame is the
+  locals of the try block plus one stack item (the exception type).  The
+  encoding is same_locals_1_stack_item (or _extended when the delta does
+  not fit in six bits).
+
+Example D: a constructor.
+
+  new / dup / invokespecial X.<init>()V / putfield / return
+
+  Before the super call, locals[0] is UninitializedThis; after it,
+  Object.  A frame at the branch target inside the constructor (if any)
+  records UninitializedThis; Kawa's frame model represents it as the
+  constructor's `this` type, and AsmClassWriter maps it to
+  Opcodes.UNINITIALIZED_THIS.
+
+
+Example E: a real module class, Hello, from tests/compile.
+
+  public class Hello extends gnu.expr.ModuleBody
+        implements java.lang.Runnable, gnu.expr.RunnableModule
+  major version 52, fields 24, methods 5, attributes 2
+
+  The module body is `run`:
+
+     0: getstatic Hello.Lit0:Lgnu/math/IntNum;
+     3: getstatic Hello."tc-passed":Lgnu/math/IntNum;
+     6: iconst_1
+     7: invokestatic gnu/math/IntNum.add:(Lgnu/math/IntNum;I)Lgnu/math/IntNum;
+    10: putstatic Hello."tc-passed":Lgnu/math/IntNum;
+    13: iconst_4
+    14: anewarray java/lang/Object
+    ...
+    41: invokestatic kawa/lib/exceptions.error:([Ljava/lang/Object;)
+    ...
+    44: return
+
+  Its StackMapTable has 7 entries; the first is a same_frame at the
+  offset of the first branch target.  The constant pool contains the
+  literals (Lit0..Lit19), the module's own field refs, and the
+  gnu.math.IntNum methods selected by InlineCalls.  This is the shape
+  `javap -v` should show for any compiled module; a missing Lit field or
+  a different `run` descriptor means the module was compiled in a
+  non-static or non-module mode.
+
+  Note the name `"tc-passed"`: Scheme field names go through the
+  symbolic mangler, which leaves a hyphen alone because the JVM permits
+  it in a field name.  javap quotes the name because it is not a Java
+  identifier; the class file name is `tc-passed`, not `tc_minus_passed`
+  or `tcPassed`.  A reader that strips the quotes will not find the field.
+
+
+24. THE VERIFYERROR CATALOGUE
+=============================
+
+Messages seen in practice, and what they mean:
+
+  Expecting a stackmap frame at branch target N
+    An instruction at offset N is a branch/switch/handler target and has
+    no frame.  In this tree the historical cause was dropping a frame at
+    offset 0 (18); otherwise check that collectLabels marked N and that
+    CodeAttr recorded a frame there.
+
+  Expecting a stackmap frame at N
+    Same, for an instruction the verifier treats as reachable from
+    multiple places (for example after a conditional branch).
+
+  Inconsistent stackmap frames at branch target N
+    Two paths reach N with frames that are not assignable to the single
+    declared frame.  Usually a missing merge in CodeAttr, or a frame
+    recorded before a type change.
+
+  Bad type on operand stack / Bad local variable type
+    The declared frame disagrees with what the instruction needs.  Often
+    a long/double slot count (one value on the stack, two locals).
+
+  Uninitialized object exists on backward branch N
+    Constructor code jumps back while `this`/`new` value is
+    uninitialized.  Legal only if the verifier can prove the branch
+    cannot be taken before the constructor call.
+
+  ClassFormatError: ... (attribute name)
+    From rawAttribute: an attribute whose body this writer cannot
+    translate (19).
+
+  VerifyError on a class that loads fine in javap
+    javap does not verify.  A class can disassemble and still fail to
+    load; only the verifier's rules in 13 matter.
+
+
+25. INVARIANTS A PATCH MUST NOT BREAK
+=====================================
+
+  1. The public API of gnu.bytecode is unchanged by the ASM rewrite:
+     clients build ClassType/Field/Method/CodeAttr and call
+     writeToStream/writeToArray/writeToFile.  No client may be asked to
+     know about ASM.
+  2. `ClassWriter(0)` must stay 0.  Recomputing frames destroys the
+     property that frames come from the compiler's own type model, which
+     knows classes generated in the same compilation.
+  3. Every attribute either translates or is refused; nothing is dropped
+     silently.
+  4. Every frame CodeAttr recorded is visited, including the one at
+     offset 0, and in increasing offset order.
+  5. Labels must exist before instruction replay reaches them; hence
+     collectLabels runs first and marks branch targets, switch targets,
+     handler starts/ends, and local-variable ranges.
+  6. The reading path must never relocate platform names, and the writing
+     path must never rename a generated class.
+  7. A class read twice with the same shape must keep the same name; the
+     documented intent is also to reuse one ClassType, but that branch is
+     currently unreachable because register() skips namespace names
+     (B-23).  A class with a different shape must get a distinct name,
+     never overwrite the first one.
+
+
+26. LIMITS AND NON-GOALS
+========================
+
+  * invokedynamic: not emitted, refused (20).
+  * Non-empty unknown attributes: not preserved, refused (19).
+  * ArrayClassLoader/ZipLoader: unchanged; generated classes keep their
+    names, so the read namespace does not apply to them.
+  * Module-info and records: representable as class files, not generated
+    by Kawa.
+  * Class file versions: any, but frames are required from 50 up.
+  * The writer does not optimise.  It replays exactly the instruction
+    stream CodeAttr produced, with the same branch distances ASM
+    chooses; instruction selection (short forms, jsr vs goto, ldc vs
+    ldc_w) was decided in CodeAttr.
+  * No constant-pool compaction: ASM interns its own entries, so an
+    unused entry in Kawa's pool simply never reaches the file.
+
+
+27. HOW TO INSPECT WHAT WAS WRITTEN
+===================================
+
+  javap -c -v -p Foo.class          disassembly, constant pool, frames
+  javap -v ... | less               look for StackMapTable and Code
+  java -cp . Foo                    run it (the verifier is the judge)
+  kawa.repl -C foo.scm -d out       compile a Scheme file to out/
+  ant test-compile                  compile, then load and run Hello.class
+
+Reading frames in javap: it prints them as
+
+  StackMapTable: number_of_entries = 2
+    frame_type = 0 /* same */
+    frame_type = 252 /* append */ ... locals = [ class java/lang/String ]
+
+and the offset of each frame is the running sum of the deltas.  A frame
+missing where a branch lands is exactly the error in 24.
+
+ClassTypeWriter is the in-process equivalent for the model, not for the
+file: `ClassTypeWriter.print(ctype, printWriter,
+ClassTypeWriter.PRINT_VERBOSE)` prints a ClassType the way jcf-dump
+printed a class file -- constant pool, fields, methods, attributes,
+signatures -- and is the quickest way to see what the compiler is about
+to hand to AsmClassWriter, before any byte is written.
+
+ASM's own tree API (asm-tree, shipped in lib/ for completeness) can dump
+a class structurally; this tree does not use it, but it is the quickest
+way to see what ClassWriter produced when a class file is suspect.
+
+28. CLASS-FILE VERSIONS AND THE FEATURES THEY GATE
+==================================================
+
+The major version is 44 + N for Java N.  Kawa's --target accepts 6..50,
+so it can write 50..94; the build itself uses javac.source=8, hence 52.
+ClassType's own default is JDK_1_5_VERSION (49): a ClassType built
+without an explicit version is Java 5, not Java 8.  Compilation sets the
+version from COMPILED_JAVA_SOURCE, which is 8 in kawa/Version.java.
+
+  49  Java 5   annotations, generics signatures, enum, varargs flags
+  50  Java 6   StackMapTable; split verifier; frames required from here
+  51  Java 7   invokedynamic; jsr/ret forbidden; stricter frame typing
+  52  Java 8   type annotations, MethodParameters, default/static methods
+  53  Java 9   ACC_MODULE, Module/ModulePackages/ModuleMainClass
+  54  Java 10  (no class-file feature; version bump only)
+  55  Java 11  NestHost/NestMembers
+  56  Java 12  (version bump only)
+  57  Java 13  (version bump only)
+  58  Java 14  (records preview; Record attribute is 60)
+  59  Java 15  (sealed preview; PermittedSubclasses is 61)
+  60  Java 16  Record
+  61  Java 17  PermittedSubclasses; sealed classes
+  62  Java 18  (version bump only)
+  63  Java 19  (version bump only)
+  64  Java 20  (version bump only)
+  65  Java 21  (version bump only)
+
+Two consequences for this tree:
+
+  * CodeAttr sets DONT_USE_JSR in its constructor when the class version is
+    50 or later (the same threshold at which it turns on
+    GENERATE_STACK_MAP_TABLE).  The JVMS itself forbids jsr/ret only from
+    v51, but Kawa is conservative at 50 because the stack-map verifier does
+    not model subroutines.  Kawa emits no jsr in new code; the flag also
+    keeps old code from being replayed into a modern class.
+  * StackMapTableAttr is required from v50 up whenever a method has a
+    branch, switch, handler, or a local range the verifier must merge.
+    A v49 class can load without frames; a v52 class cannot.
+
+Do not raise a class version to get a feature the compiler does not
+model.  A v55 class with a hand-built NestMembers attribute and no
+matching NestHost is a ClassFormatError, not a newer class.
+
+
+29. THE CONSTANT POOL IN DETAIL
+===============================
+
+The pool is an array of entries indexed from 1.  Index 0 is unused and
+`constant_pool_count` is entries+1.  Long and Double occupy two slots;
+the second slot is unusable and must not be referenced.  This is why a
+reader that walks the pool must skip one index after tag 5 or 6.
+
+Tags and layouts (all multi-byte values are big-endian):
+
+  1  Utf8                 u2 length + modified UTF-8 bytes
+  3  Integer              u4
+  4  Float                u4 (IEEE-754 bits, not a Java float literal)
+  5  Long                 u8, two slots
+  6  Double               u8, two slots
+  7  Class                u2 name_index (Utf8, internal name)
+  8  String               u2 string_index (Utf8)
+  9  Fieldref             u2 class_index, u2 name_and_type_index
+ 10  Methodref            u2 class_index, u2 name_and_type_index
+ 11  InterfaceMethodref   u2 class_index, u2 name_and_type_index
+ 12  NameAndType          u2 name_index, u2 descriptor_index
+ 15  MethodHandle         u1 reference_kind, u2 reference_index
+ 16  MethodType           u2 descriptor_index
+ 17  Dynamic              u2 bootstrap_method_attr_index, u2 name_and_type
+ 18  InvokeDynamic        u2 bootstrap_method_attr_index, u2 name_and_type
+ 19  Module               u2 name_index
+ 20  Package              u2 name_index
+
+Modified UTF-8 is not standard UTF-8: U+0000 is encoded C0 80 (no zero
+byte may appear), and a supplementary character is written as its two
+surrogate code units, each in three bytes.  A reader that uses
+DataInputStream.readUTF gets this right; a reader that uses
+new String(bytes, "UTF-8") does not.
+
+MethodHandle reference_kind values (JVMS 4.4.8):
+
+  1  REF_getField         2  REF_getStatic
+  3  REF_putField         4  REF_putStatic
+  5  REF_invokeVirtual    6  REF_invokeStatic
+  7  REF_invokeSpecial    8  REF_newInvokeSpecial
+  9  REF_invokeInterface
+
+Kinds 1..4 must name a Fieldref; 5..9 must name a Methodref or
+InterfaceMethodref.  A wrong tag pair is a ClassFormatError.
+
+Dynamic and InvokeDynamic do not carry the bootstrap method inline.  They
+carry an index into the BootstrapMethods attribute:
+
+  BootstrapMethods_attribute {
+      u2 num_bootstrap_methods;
+      { u2 bootstrap_method_ref;       // MethodHandle
+        u2 num_bootstrap_arguments;
+        u2 bootstrap_arguments[num];   // loadable constants
+      } bootstrap_methods[num];
+  }
+
+Kawa models the pool entries (CpoolInvokeDynamic, CpoolMethodHandle,
+CpoolMethodType) but has no BootstrapMethods attribute model and no
+writer path for it.  It therefore cannot emit a valid invokedynamic;
+CodeTranslator refuses the instruction (20.9).  This is a deliberate
+limit, not a format limitation of ASM.
+
+Kawa's pool is an interning table, not the file's pool.  `addInt` is the
+integer adder (there is no `addInteger`), `addMethodRef` and `addFieldRef`
+build the refs (there is no `addMethod`/`addField`).  Since the ASM
+rewrite no Kawa index reaches the file: the writer reads the index, gets
+the entry, and hands ASM the value or the symbolic member.  The pool
+still matters inside Kawa because attributes and InnerClasses store
+indices and compare them, and because `getForced(index, tag)` is the
+reader's checked cast.
+
+
+30. ATTRIBUTE CATALOGUE
+=======================
+
+Attributes are the extension mechanism; an unknown attribute with a body
+is data this writer cannot translate.  The table lists what appears in a
+Kawa-written class, where it lives, and how AsmClassWriter handles it.
+
+  Attribute                     Location        Kawa model / ASM call
+  ----------------------------  --------------  ---------------------------
+  ConstantValue                 field           ConstantValueAttr;
+                                                visitField value
+  Code                          method          CodeAttr; translated
+  StackMapTable                 Code            StackMapTableAttr;
+                                                visitFrame
+  Exceptions                    method          ExceptionsAttr;
+                                                visitMethod exceptions
+  InnerClasses                  class           InnerClassesAttr;
+                                                visitInnerClass each
+  EnclosingMethod               class           EnclosingMethodAttr;
+                                                visitOuterClass
+  Synthetic                     class/field/    zero-length marker;
+                                method          raw attribute only
+  Deprecated                    class/field/    zero-length marker;
+                                method          raw attribute only
+  Signature                     class/field/    SignatureAttr; signature
+                                method          argument
+  SourceFile                    class           SourceFileAttr; visitSource
+  SourceDebugExtension          class           SourceDebugExtAttr;
+                                                visitSource(source, debug)
+  LineNumberTable               Code            LineNumbersAttr;
+                                                visitLineNumber
+  LocalVariableTable            Code            LocalVarsAttr; visitLocalVariable
+  LocalVariableTypeTable        Code            generic signature; not
+                                                generated separately here
+  RuntimeVisibleAnnotations     class/field/    RuntimeAnnotationsAttr;
+  RuntimeInvisibleAnnotations   method/param    visitAnnotation family
+  RuntimeVisibleParameterAnnotations
+  RuntimeInvisibleParameterAnnotations
+                                                RuntimeParameterAnnotationsAttr
+  AnnotationDefault             method          AnnotationDefaultAttr
+  RuntimeVisibleTypeAnnotations  class/field/    type annotation path
+  RuntimeInvisibleTypeAnnotations method/Code
+  MethodParameters              method          parameter names/flags
+  BootstrapMethods              class           not modelled (29)
+  NestHost / NestMembers        class           not modelled
+  Record                        class           not modelled
+  PermittedSubclasses           class           not modelled
+  Module / ModulePackages /     class           not modelled
+  ModuleMainClass
+
+Policy: a modelled attribute is translated; a zero-length marker is
+written raw; anything else with a body raises
+ClassFormatError naming the attribute.  This is not laziness: a raw body
+contains constant-pool indices of the source file, and ASM builds a
+different pool.  A verbatim copy would point at unrelated entries -- a
+silently corrupt class, which is worse than a loud refusal.
+
+ASM generates Code, StackMapTable and BootstrapMethods itself; passing
+them raw would duplicate them.  That is why the writer never copies an
+attribute just because its name is known.
+
+
+31. INSTRUCTION ENCODING
+========================
+
+Every instruction starts with a one-byte opcode.  Operand forms:
+
+  u1       one byte (local index, array type, dimensions, count)
+  u2       two bytes, big-endian (constant-pool index, local index in wide)
+  s2       signed two bytes (branch offset, relative to the opcode address)
+  s4       signed four bytes (switch default/match/offset, goto_w)
+  cp       u2 constant-pool index
+  branch   s2, relative to the address of the opcode, not the next one
+
+The opcode space:
+
+  0x00..0xC9   defined instructions
+  0xCA         breakpoint (reserved, not for class files)
+  0xCB..0xFD   unused
+  0xFE         impdep1 (reserved)
+  0xFF         impdep2 (reserved)
+
+Wide forms:
+
+  wide <opcode> u2 index
+      opcode is iload/lload/fload/dload/aload, istore/lstore/fstore/
+      dstore/astore, ret, or iinc; the index is a local slot.
+  wide iinc u2 index s2 constant
+
+iinc in its normal form is `iinc u1 index s1 constant`; the wide form
+uses a signed 16-bit constant.
+
+Branches:
+
+  if<cond> s2          ifeq..if_acmpne, ifnull, ifnonnull
+  goto s2              goto_w s4 when the distance does not fit
+  jsr s2               jsr_w s4 (legacy; not allowed in v51+)
+  tableswitch          0-3 padding bytes, then default s4, low s4,
+                       high s4, (high-low+1) s4 offsets
+  lookupswitch         0-3 padding bytes, then default s4, npairs s4,
+                       npairs (match s4, offset s4)
+
+The switch padding is measured from the address of the opcode, so the
+first data byte is 4-byte aligned.  ASM recomputes this padding; Kawa's
+CodeAttr inserts a FIXUP_SWITCH and lets the writer handle it.  A
+hand-built switch with wrong padding is a VerifyError at the switch.
+
+Other multi-byte forms:
+
+  invokeinterface  cp, u1 count, 0
+  invokedynamic    cp, 0, 0
+  multianewarray   cp, u1 dimensions
+  newarray         u1 atype (4 boolean, 5 char, 6 float, 7 double,
+                   8 byte, 9 short, 10 int, 11 long)
+  ldc              u1 cp index; ldc_w u2; ldc2_w u2 for long/double
+  getfield/putfield/getstatic/putstatic/invoke*  cp
+  new/anewarray/checkcast/instanceof  cp
+
+`ldc` cannot carry a long or double; `ldc2_w` must.  It can carry a
+MethodHandle, MethodType or Dynamic entry in v51+, because those entries
+are loadable constants; Kawa does not emit them.
+
+Kawa's CodeAttr chooses the short forms while emitting; AsmClassWriter
+replays the opcode, not the bytes.  ASM may widen a branch or an `ldc`
+when its own pool or layout requires it, and may shrink a `goto`; it
+does not change the meaning of an instruction.  Do not assume the byte
+length of a method is the same before and after writing.
+
+
+32. VERIFICATION IN PRACTICE
+============================
+
+The verifier is a data-flow check over the instruction graph.  It does
+not execute the code; it proves that every path has a consistent frame.
+
+Types form a lattice:
+
+  Top                the unusable/unknown type; assignable to everything
+  Integer            boolean, byte, char, short and int all verify as int
+  Float, Long, Double  category-1 float, category-2 long/double
+  Null               the null type; assignable to every reference
+  Object(name)       a class, interface or array type
+  UninitializedThis  `this` before a constructor calls super/this
+  Uninitialized(off) a `new` object before its <init> is called
+
+Assignability:
+
+  * Top is assignable to every type.
+  * Null is assignable to every reference type, never to a primitive.
+  * a class is assignable to its superclass and to implemented interfaces;
+  * an array is assignable to Object, Cloneable, Serializable and to a
+    covariant array of a supertype;
+  * an interface type is assignable to Object and to its superinterfaces;
+  * UninitializedThis is assignable only to the current class's `this`
+    slot before the super call; Uninitialized(off) only to the class
+    created at that new site, and only after its <init> returns.
+
+A frame is (locals[], stack[]).  At method entry the locals are:
+
+  non-static: [this, arg0, arg1, ...]
+  static:     [arg0, arg1, ...]
+
+Long and double occupy two local slots and one stack slot, but the
+verifier counts them as two slots in max_locals and one in max_stack
+(category-2 values).  A frame that lists a long in one local and then a
+value in the next local is malformed.
+
+At a merge point (branch target, switch target, handler entry), the
+verifier intersects the incoming frames:
+
+  * the stack heights must be equal;
+  * each stack slot must have a common assignable supertype;
+  * each local must have a common assignable supertype, or Top if the
+    local is dead on one path;
+  * a long/double pair must stay a pair; mixing a category-2 value with
+    a category-1 value at the same slot is a VerifyError.
+
+Exception handlers are merge points too.  The handler frame has the
+try block's locals and a one-element stack containing the catch type
+(or Throwable for `finally`/any).  A handler that starts with `astore`
+therefore sees the exception on the stack; a handler that starts with
+anything else must not assume an empty stack.
+
+Constructor rules:
+
+  * before `invokespecial <init>` on a superclass or this class, `this`
+    is UninitializedThis; reading a field or calling an instance method
+    on it is illegal;
+  * `new` pushes Uninitialized(off); `dup` duplicates it; only
+    `invokespecial <init>` on that exact offset turns it into the class;
+  * a backward branch may not carry an uninitialized object;
+  * every constructor path must call a super constructor before return.
+
+max_stack and max_locals are assertions, not hints.  The writer passes
+CodeAttr's numbers straight to visitMaxs; ASM does not recompute them
+(ClassWriter(0)).  A method whose real stack depth exceeds max_stack is
+a VerifyError even if every instruction is otherwise valid.  CodeAttr
+tracks depth as it emits; a new emit method must update `stack` or the
+number will be wrong.
+
+Legacy jsr/ret: a subroutine is a mini-procedure with its own return
+address type.  Frames for jsr/ret are notoriously hard to compute, which
+is why the JVMS forbids them from v51 and Kawa's CodeAttr refuses to emit
+them from v50 on (28).
+
+
+33. CODEATTR INTERNALS
+======================
+
+CodeAttr is both an assembler and the compiler's frame recorder.  The
+state that matters:
+
+  code[]            the byte array being built; PC is the write cursor
+  stack             current operand depth, in slots
+  max_stack         high-water mark
+  max_locals        slots reserved by the method
+  locals            Scope/Variable tree for debug ranges
+  labels            Label objects, one per source-level label
+  fixup_offsets[]   encoded (offset<<4 | kind)
+  fixup_labels[]    the Label each fixup refers to
+  exception_table   short[] quadruples (start, end, handler, catch_type)
+  stackMap          recorded frames (offset + locals + stack)
+
+Label has:
+
+  position          byte offset, set by fixup processing
+  first_fixup       index of its first definition fixup
+  localTypes[]      the frame locals at this label
+  stackTypes[]      the frame stack at this label
+  typeChangeListeners  code that must re-run when a merge changes types
+
+setTypes() merges a contribution into a label.  A first contribution
+copies the arrays; a second one requires the same stack length and takes
+the lowest common supertype of each slot.  A change that affects a
+already-recorded frame notifies the listeners, so a label that starts a
+block can re-emit its instructions with the narrowed types.  This is why
+a loop header may be visited more than once.
+
+processFixups() is a multi-pass rewriter, not a single patch loop.  It:
+
+  1. assigns provisional positions, expanding every fixup to its
+     maximum size (goto -> goto_w, jsr -> jsr_w, conditional -> conditional
+     plus goto_w, switch -> up to 3 padding bytes);
+  2. follows FIXUP_MOVE chains, which reorder code to remove redundant
+     gotos and to move fragments to the end;
+  3. patches offsets, deletes three-byte goto-to-next patterns, converts
+     `goto L; L:` to a deletion, and rewrites line/exception records;
+  4. leaves FIXUP_DEFINE labels at their final positions.
+
+FIXUP kinds (CodeAttr constants):
+
+  DEFINE, DEFINE_UNREACHABLE   a label definition
+  SWITCH, CASE                switch base and case offsets
+  GOTO, JSR, TRANSFER         branch fixups
+  TRANSFER2                    a branch that needed the 2-byte form
+  DELETE3                     three bytes to remove
+  MOVE, MOVE_TO_END           code reordering
+  TRY, TRY_END, TRY_HANDLER   exception table records
+  LINE_PC, LINE_NUMBER        line table records
+
+A new instruction emitter must add a fixup for every operand that is a
+Label, and must call the matching `emitXxx` so the stack depth is
+updated.  A new attribute must be modelled in a class and translated in
+AsmClassWriter; putting a raw body in MiscAttr is not enough (30).
+
+
+34. THE WRITER'S REPLAY, STEP BY STEP
+=====================================
+
+AsmClassWriter.write(ClassType) is the only entry point.  Order:
+
+  1. writeHeader: version, access, this/super, interfaces, signature.
+  2. writeSource: SourceFile and SourceDebugExtension.
+  3. writeEnclosingMethod: EnclosingMethod for local/anonymous classes.
+  4. writeClassAnnotations, writeInnerClasses.
+  5. writeRawClassAttributes: zero-length markers only.
+  6. writeFields: access, name, descriptor, signature, ConstantValue,
+     annotations, raw zero-length markers.
+  7. writeMethods: access, name, descriptor, signature, exceptions,
+     annotations, parameter annotations, then a CodeTranslator per body.
+  8. visitEnd.
+
+CodeTranslator, per method:
+
+  collectLabels:
+    noteLabel(0), noteLabel(length); every branch/switch target, every
+    exception range start/end/handler, every local-variable range start/
+    end, and every label definition.  Labels are created before replay,
+    so a backward branch target already exists.
+
+  collectLineNumbers:
+    sort LineNumbersAttr entries by pc; a pc may have several.
+
+  collectStackMapFrames:
+    read StackMapTableAttr.data with FrameCursor: u2 number_of_entries,
+    then each frame type 0..255.  A frame's absolute offset is the
+    running sum of the deltas; the first frame's delta is relative to
+    offset -1 (the implicit entry frame).  Locals/stack are decoded into
+    Type objects; uninitialized offsets become labels.
+
+  visitLabelAt(offset):
+    visitLabel(label); then the recorded frame (if any); then the line
+    number for that pc.  The frame must be visited after the label and
+    before the instruction at that offset.
+
+  writeExceptionTable: visitTryCatchBlock(start, end, handler, type).
+
+  writeInstructions:
+    decode the CodeAttr byte stream.  Each opcode is translated to the
+    ASM visitor call with Label objects, not raw offsets.  Switch padding
+    is skipped; tableswitch/lookupswitch become visitTableSwitchInsn/
+    visitLookupSwitchInsn with a default label and case labels.
+
+  writeLocalVariables:
+    for each Variable with a scope, visitLocalVariable(name, descriptor,
+    null signature, start label, end label, slot).  The start/end are
+    Scope positions, clamped to the code length.
+
+  writeRawCodeAttributes: zero-length markers only.
+
+  visitMaxs(code.getMaxStack(), code.getMaxLocals()).
+
+ASM then assigns its own constant-pool indices, chooses branch widths,
+recomputes switch padding, and writes the StackMapTable from the frames
+it was given.  It does not recompute frames because ClassWriter(0) was
+used; it does not drop a frame it was given.
+
+Failure modes at this layer:
+
+  * a label visited twice, or a frame visited without a label: ASM
+    throws IllegalStateException or writes a frame at the wrong offset;
+  * a frame at an offset that is not a branch target: javac-style
+    verifier ignores it, but a later merge may disagree;
+  * a frame with a type that is too narrow: VerifyError at the use;
+  * a frame with a type that is too wide: VerifyError at the merge, or
+    a ClassCastException at runtime if the code then uses the value;
+  * visitMaxs lower than the real depth: VerifyError;
+  * a non-zero raw attribute: ClassFormatError from rawAttribute.
+
+35. EXTENDING THE WRITER OR THE READER
+=====================================
+
+Adding an opcode:
+
+  1. Check the JVM supports it at the target version and that the
+     verifier rules are understood (32).
+  2. Add the emit method in CodeAttr: write the opcode, operands, update
+     `stack`, and add a fixup if an operand is a Label.
+  3. Add the decode case in AsmClassWriter.writeInstructions: read the
+     operands, call the matching MethodVisitor method.
+  4. Add a frame test: a branch through the new instruction, a handler
+     that covers it, and a merge at its target.
+  5. Run ant test and test-compile; a class that only runs from memory
+     has not been verified from disk.
+
+Adding an attribute:
+
+  1. Model it as an Attribute subclass with a read method and a
+     write/visit path; do not put a body in MiscAttr and hope.
+  2. Add the ASM call in AsmClassWriter at the right location (class,
+     field, method, Code).
+  3. If ASM generates the attribute itself, do not also write it raw.
+  4. If the attribute embeds constant-pool indices, translate them to
+     symbolic values; never copy the body.
+  5. Add a class with the attribute and load it; javap is not the
+     verifier.
+
+Changing the reader:
+
+  1. Decide whether the change is policy (naming) or parsing (model).
+  2. Keep register() and lookup() under the same monitor; the allocation
+     maps are concurrent, the type map is not.
+  2b. Remember B-23: the platform predicate is overloaded; a change that
+      only touches register can silently disable all registration.
+  3. A raw parse must not publish types as a side effect (B-24); if a
+     descriptor self-reference needs a placeholder, use a guard.
+  4. Add a test that reads a real class and a generated class; malformed
+     bytes and truncation are part of the contract (ClassFormatError,
+     not a half-built ClassType).
+  5. Do not assert identity until B-23 is fixed; assert the name and the
+     visible members.
+
+36. DETERMINISM, THREADING AND LIMITS
+====================================
+
+  * The writer is deterministic for one ClassType in one process: pool
+    order is ASM's insertion order, which follows visit order; branch
+    widths and frame compression are deterministic functions of the
+    layout.  Two runs with the same compiler and ASM produce identical
+    bytes.  A different ASM version may produce different, equally valid
+    bytes (for example same_frame_extended instead of same_frame).
+  * ClassType and CodeAttr are not thread-safe.  One compiler thread
+    owns one ClassType.  The type registry is shared; the reader's
+    resolve/register pair is synchronized, but a caller that mutates a
+    returned ClassType is on its own.
+  * ASM ClassWriter is not thread-safe either.  Do not share one writer
+    across methods or classes.
+  * There is no constant-pool compaction: an unused Kawa entry never
+    reaches the file, and an ASM entry is emitted only if referenced.
+  * There is no bytecode optimizer in the writer.  Instruction selection,
+    short forms and `ldc` widths are decided by CodeAttr; ASM may widen
+    but does not re-select.
+  * Class file size is limited by the JVM: method code < 65536 bytes,
+    constant pool < 65535 entries, local slots < 65536, switch cases
+    < 2^31, and a branch offset must fit s2 or use a wide form.  Kawa
+    does not check every limit before writing; a very large method can
+    fail with MethodTooLargeException from ASM rather than a Scheme
+    diagnostic.
+  * The reader accepts any version whose structure it understands; it
+    does not verify bytecode.  readClassType is a parser, not a
+    verifier.  Use the JVM to verify a written class.
+
+37. GLOSSARY AND JVMS MAP
+========================
+
+  class file          JVMS 4
+  constant pool       JVMS 4.4 (tags), 4.4.7 (modified UTF-8), 4.4.8
+                      (method handles), 4.4.10 (dynamic)
+  fields/methods      JVMS 4.5, 4.6
+  attributes          JVMS 4.7; Code 4.7.3; StackMapTable 4.7.4;
+                      BootstrapMethods 4.7.23
+  instruction set     JVMS 6; opcode mnemonics in 6.5
+  verification        JVMS 4.10; type checking 4.10.1; frames 4.10.1.4
+  class loading       JVMS 5.3 (loading), 5.4 (linking), 5.5 (init)
+  resolution          JVMS 5.4.3 (field/method/interface resolution)
+
+  ACC_PUBLIC       0x0001    ACC_PRIVATE      0x0002
+  ACC_PROTECTED    0x0004    ACC_STATIC       0x0008
+  ACC_FINAL        0x0010    ACC_SUPER        0x0020
+  ACC_SYNCHRONIZED 0x0020    ACC_VOLATILE     0x0040
+  ACC_BRIDGE       0x0040    ACC_TRANSIENT    0x0080
+  ACC_VARARGS      0x0080    ACC_NATIVE       0x0100
+  ACC_INTERFACE    0x0200    ACC_ABSTRACT     0x0400
+  ACC_STRICT       0x0800    ACC_SYNTHETIC    0x1000
+  ACC_ANNOTATION   0x2000    ACC_ENUM         0x4000
+  ACC_MODULE       0x8000
+
+  (the same bit means different things on a class, field, method or
+  module; read the table for the location, not just the number)
+
+
+38. MODEL QUIRKS THAT LOOK LIKE FORMAT BUGS
+==========================================
+
+These are properties of Kawa's ClassType model and reader, not of the
+class-file format.  They matter when a test or a tool inspects a class
+through the model rather than through javap:
+
+  * `ClassTypeWriter` is a textual disassembler.  It is what
+    `CodeAttr.print`, `CodeAttr.disAssemble` and `dump` use; it does not
+    write class files.  The only serializer is AsmClassWriter.
+
+  * `ClassType.getInterfaces()` returns `null` for a class parsed with
+    zero interfaces.  The reader allocates the `interfaces` array only
+    when `nInterfaces > 0` (ClassFileInput.readClassInfo).  Do not call
+    `.length` without a null check.  A reflected class may instead answer
+    `noClasses`; the two cases are not the same.
+
+  * `ClassType.getDeclaredMethod(String, int)` matches only name and
+    parameter count.  If two declared methods have the same pair it throws
+    `Error("ambiguous call to getDeclaredMethod...")`, not returns the
+    first.  Use the `(String, Type[])` overload for an exact signature.
+    For `<init>` the count is reduced by the synthetic outer-link slot
+    when `hasOuterLink()` is true.
+
+  * `ClassType.setClassfileVersion(int major, int minor)` has a packing
+    bug: it computes `(major & 0xFFFF) * 0x10000 + (minor * 0xFFFF)`, not
+    `(major << 16) | (minor & 0xFFFF)`.  `minor = 0` works; a non-zero
+    minor is corrupted.  In-tree callers use the one-int setter.  This is
+    B-26, not a writer bug; the writer only reads the getters.
+
+  * The reader's byte[] overload must be selected explicitly from Scheme
+    with a `::byte[]` local.  With an untyped value the compiler may pick
+    `(InputStream, boolean)` and fail the cast at run time.  This is
+    overload resolution, not a class-file issue.
+
+  * `readClassType` policy input wraps ASM's `RuntimeException` as
+    `ClassFormatError`; a malformed file never returns a half-built
+    ClassType.  The raw parser also reports bad magic, truncation and
+    bad attribute lengths as ClassFormatError.
+
+  * `ClassType.getClassfileMajorVersion()` reads the high 16 bits;
+    `getClassfileMinorVersion()` reads the low 16.  ASM's `visit` wants
+    `(minor << 16) | major`, which writeHeader assembles from those two
+    getters.  Do not pass `getClassfileVersion()` straight to ASM.
+
+
+PART VI. GENERATION: FROM SCHEME FORMS TO THESE BYTES
+=====================================================
+
+Sections 1-38 describe the container and the two directions that move
+bytes in and out of it.  This part describes how the front end fills the
+container: the pass order, the expression-to-CodeAttr contract, the
+runtime objects Scheme concepts become, and the class shapes that
+result.  Source references are the authority.  The listings were
+produced from this tree with JDK 21:
+
+  bin/kawa.sh -d OUT -T demo -C demo.scm
+  javap -p -c -cp OUT demo
+
+39. THE PIPELINE: FROM SCHEME FORMS TO CLASS BYTES
+==================================================
+
+Compilation is a state machine, not a single function.  The states are
+declared in gnu.expr.Compilation and advanced by process(wantedState):
+
+  BODY_PARSED    Language.parse: reader + translator produce a ModuleExp.
+                 The tree is made of gnu.expr.Expression nodes:
+                 QuoteExp, ReferenceExp, ApplyExp, LambdaExp, ClassExp,
+                 LetExp, SetExp, BeginExp, IfExp, TryExp, ...
+  RESOLVED       Language.resolve: names become Declarations; a module
+                 main class is created (addMainClass).
+  PRE_WALKED     PushApply.pushApply: an operator in a call is made an
+                 explicit argument, so later passes see one shape.
+  WALKED         InlineCalls.inlineCalls, optional ANormalize.aNormalize,
+                 ChainLambdas.chainLambdas, FindTailCalls.findTailCalls,
+                 FindCapturedVars.findCapturedVars.
+  COMPILE_SETUP  new LitTable; ModuleExp.allocFields allocates the
+                 module fields for top-level definitions;
+                 ModuleExp.allocChildMethods allocates the Method[] of
+                 every child lambda.  Literal fields (Lit0, Lit1, ...)
+                 are created on demand by LitTable as the bodies are
+                 emitted.
+  COMPILED       Compilation.generateBytecode: emit every method body.
+  CLASS_WRITTEN  Compilation.outputClass -> ClassType.writeToStream
+                 -> AsmClassWriter (Part II).
+
+Immediate mode replaces CLASS_WRITTEN with defineClass through the
+ArrayClassLoader started in generateBytecode; ModuleExp.evalToClass and
+evalModule1 are the callers seen in stack traces.  Compiled files take
+the outputClass path and are loaded later by the normal class loader.
+
+What the walking passes decide:
+
+  * InlineCalls consults a procedure's validateApplyKey property and can
+    replace a call with a static helper.  In the disassembly, (+ x n)
+    became AddOp.apply2(1, x, n) -- the leading int is the operation
+    code -- while (/ a b) stayed a call through the procedure object:
+    getstatic DivideOp.SLASH, load a, load b, invokevirtual
+    Procedure.apply2(Object, Object).  Both are valid outcomes of the
+    same inlining pass.
+  * FindTailCalls chooses the method return convention.  The default is
+    CALL_WITH_RETURN (1): the method returns the value as Object.
+    CALL_WITH_CONSUMER (2) passes a CallContext and writes results to
+    ctx.consumer; CALL_WITH_TAILCALLS (3) is the full tail-call mode
+    selected by the (full-tailcalls) option.  A method compiled with a
+    consumer gets a trailing CallContext argument and is named with the
+    $X suffix.  Section 43's stubs follow the same call-convention flag.
+  * FindCapturedVars marks a lambda that imports outer lexical
+    variables (IMPORTS_LEX_VARS) and one whose children need a static
+    link (NEEDS_STATIC_LINK).  getNeedsClosureEnv() is the OR of the two.
+    The result is a heap-frame class and a staticLink field, or the
+    enclosing class itself as the frame; section 40 shows the shape.
+  * allocFields gives every literal a field: Literal.java names them
+    "Lit" + index, and a static literal goes to the module class, an
+    instance literal to the heap frame.  allocChildMethods calls
+    LambdaExp.allocMethod -> addMethodFor for each method, which builds
+    primMethods/primBodyMethods (section 43).
+
+The expression contract is small:
+
+  void Expression.compile(Compilation comp, Target target)
+
+An expression either pushes one JVM value or delivers it to a consumer.
+The Target subclass says which:
+
+  StackTarget         leave a value of a given Type on the stack
+  IgnoreTarget        no value is needed (discard, or just side effects)
+  ConsumerTarget      write the result to the current Consumer
+  ConditionalTarget   leave an int 0/1 for a branch
+  CheckedTarget       wrap/convert a value into an expected Type
+
+CodeAttr is the assembler behind these: emitPushInt, emitPushString,
+emitLoad(Variable), emitStore, emitGetField/emitPutField,
+emitInvokeVirtual/Static/Special/Interface, labels and gotos, switches,
+emitTryStart/emitFinallyStart/emitTryCatchEnd.  A Variable is a JVM
+local slot; a Declaration is the Scheme binding that owns it.  The two
+are linked only when the body is compiled: allocParameters assigns the
+incoming argument slots, and enterFunction emits the prologue.
+
+A method body is emitted by one of three routes:
+
+  * LambdaExp.compileAsMethod for a function: the stub loop over
+    primMethods[0..numStubs-1], then the real body in
+    primMethods[numStubs] (initCode, allocChildClasses, allocParameters,
+    enterFunction, compileBody).
+  * ClassExp.compileMembers for a class member: comp.method is
+    getMainMethod(), the constructor path adds the super call or the
+    $finit$ calls, then the same allocParameters/enterFunction/
+    compileBody sequence.  compileClassMethodStubs fills the forwarding
+    methods that the class path would otherwise leave without Code.
+  * Compilation.generateBytecode for the module body: run(CallContext)
+    (or $run$), then the child methods, then the constructor and the
+    literal/CompiledProc initializers.
+
+A procedure value is not the method.  LambdaExp.compile emits a field
+load; the field is a gnu.expr.CompiledProc created by a ProcInitializer
+(compileSetField -> new ProcInitializer, chained on comp.clinitChain for
+a static field or on the owning frame's initChain for an instance
+field).  ProcInitializer emits the call seen in section 42:
+CompiledProc.makeResultToObject(module, MethodHandle, name, numArgs).
+
+40. WHAT THE COMPILER SYNTHESIZES: MODULE, FRAME, CLASS
+=======================================================
+
+Three class shapes cover almost everything:
+
+  module class   One per source file (or interactive unit).  It extends
+                 gnu.expr.ModuleBody and, as emitted here, implements
+                 java.lang.Runnable and gnu.expr.RunnableModule.  It
+                 holds:
+                   - a static (or instance, for a non-static module)
+                     field per top-level definition;
+                   - a static field per literal (Lit0, Lit1, ...);
+                   - a CompiledProc field per top-level procedure;
+                   - a static $instance field of its own type;
+                   - the class literal fields for emitted classes.
+                 Its methods are run(CallContext) (or $run$ when the
+                 superclass has a run), <clinit>, <init>, one static
+                 method per top-level procedure, and one static $check
+                 wrapper per procedure.  checkRunDone/$runDone$ are
+                 added when run-once behaviour is needed (the module
+                 superclass is not ModuleBody and the module is not a
+                 static init-run module).
+
+  heap frame     One per lambda that captures (or whose children
+                 capture) lexical variables.  It extends
+                 gnu.expr.ModuleBody, holds one field per captured
+                 variable, one staticLink field per outer frame it
+                 needs, and one CompiledProc field per nested lambda;
+                 its constructor initializes the CompiledProc fields.
+                 A function method on the frame is an instance method,
+                 so `this` is the frame.
+
+  generated class  define-simple-class/define-class/object/enum.
+                 Fields are the declared slots; $finit$ holds instance
+                 field initializers; the constructor calls
+                 Object.<init> then $finit$, then the user's *init*
+                 body; methods are the declared methods.  A pair class
+                 (define-class) is split into an instance type with the
+                 interface methods and a $class type with the static
+                 implementations; a bridge method is added when an
+                 override narrows a return type.
+
+Method naming: Mangling.mangleName maps a Scheme identifier to a Java
+name (`make-adder` -> `makeAdder`, `*init*` -> `<init>`, `+` -> `$Pl`).
+A private procedure that must still be externally accessible gets the
+$Prvt$ prefix; a procedure stored in an overloaded field gets a $N
+suffix.  A consumer-convention method gets $X; a rest parameter whose
+type is not an array gets $V (an array rest parameter is marked
+ACC_VARARGS instead); a supplied-argument method
+(HAS_NONTRIVIAL_DEFAULT) gets $P on the full-arity method.  A field for
+a top-level definition keeps the source spelling (`make-adder`), since
+the class-file format allows member names that Java source does not.
+
+Generated signatures: an untyped value is java.lang.Object, a declared
+primitive type is that primitive, and a declared class is that type.  A
+method's argument list starts with the frame (`this`) for an instance
+method, or with an explicit frame argument when a static method of a
+pair class needs it.  Section 42 shows the exact strings.
+
+41. LISP CONCEPTS AND THEIR RUNTIME OBJECTS
+============================================
+
+The compiler does not invent a Scheme object model: the runtime classes
+in gnu.mapping and gnu.lists are the model.  The verified mapping for
+this tree (each entry printed with getClass in a probe program):
+
+  Scheme concept              Runtime object
+  --------------------------  ----------------------------------------
+  procedure                   gnu.mapping.Procedure; a compiled one is
+                              gnu.expr.CompiledProc (a MethodProc).  It
+                              holds a MethodHandle to the code method
+                              and a numArgs int (min | max<<12).
+  procedure call              gnu.mapping.CallContext; the generated
+                              $check(Procedure, CallContext) wrapper
+                              reads arguments with getNextArg(),
+                              rejects extra ones with checkDone(), and
+                              invokes the code method.
+  multiple values             gnu.mapping.Values; ctx.writeValue(v)
+                              calls Values.writeValues(v, consumer);
+                              Values.noArgs is the empty value set.
+  lexical closure             a heap-frame class (section 40) with one
+                              field per captured variable; the frame is
+                              the method's `this`, or a staticLink field
+                              chain for deeper nesting; $closureEnv is
+                              the variable/field name.
+  top-level variable          a field on the module class; a variable
+                              that must stay re-bindable or unbound is
+                              a gnu.mapping.Location instead.
+  environment / eval          gnu.mapping.Environment; the interaction
+                              environment is an InheritingEnvironment.
+  dynamic binding             gnu.mapping.Location.setWithSave /
+                              setRestore around the body; FluidLetExp
+                              emits exactly that inside try/finally.
+  parameter                   gnu.mapping.LocationProc, a Procedure0or1.
+  symbol                      gnu.mapping.Symbol; interned symbols are
+                              gnu.mapping.SimpleSymbol, created with
+                              Symbol.valueOf(String).
+  keyword                     gnu.expr.Keyword.
+  list / pair                 gnu.lists.Pair; the empty list is
+                              gnu.lists.EmptyList (LList.Empty).
+  vector                      gnu.lists.FVector.
+  string                      gnu.lists.IString in this tree.
+  bytevector                  gnu.lists.U8Vector.
+  exact integer               gnu.math.IntNum.
+  exact rational              gnu.math.IntFraction.
+  flonum                      gnu.math.DFloNum.
+  record                      a generated class extending
+                              kawa.lang.Record.
+  promise                     gnu.mapping.Promise.
+  continuation                kawa.lang.CalledContinuation (a
+                              RuntimeException) plus CallContext state.
+  raised condition            kawa.lib.ExceptionWithValue for raise of a
+                              value; kawa.lang.NamedException for
+                              error; gnu.mapping.WrongType/WrongArguments
+                              for checked calls; all are Throwable.
+  port                        gnu.kawa.io.InPort / OutPort (concrete
+                              subclasses such as BinaryOutPort and
+                              CharArrayInPort are what callers see).
+  future                      gnu.mapping.Future.
+  SRFI-69 table               kawa.lib.kawa.hashtable$HashTable.
+
+Two consequences are visible in generated code.  First, a procedure
+defined in the same module can be called through its generated method
+(makeAdder(Object) in section 42), while other procedures go through
+Procedure.applyN and CallContext.  Second, pairs, vectors, and strings
+are already Java objects, so the compiler can emit getfield, array
+loads, and string methods without a conversion layer; only the value
+boundary (Object) is widened or narrowed as the declared types require.
+
+42. WORKED GENERATED STRUCTURES
+===============================
+
+The source below is compiled with -T demo; the comments after each
+listing name the compiler decision that produced it.
+
+  (define (make-adder n)
+    (lambda (x) (+ x n)))
+  (define add5 (make-adder 5))
+
+  (define-simple-class Point ()
+    (x ::int init: 0)
+    (y ::int init: 0)
+    ((*init* (x0 ::int) (y0 ::int)) (set! x x0) (set! y y0))
+    ((sum) ::int (+ x y))
+    ((f (a ::int) #!optional (b ::int 2)) ::int (+ a b)))
+
+Module class (abridged):
+
+  public class demo extends gnu.expr.ModuleBody
+      implements java.lang.Runnable, gnu.expr.RunnableModule {
+    public static final gnu.expr.CompiledProc make-adder;
+    public static gnu.mapping.Procedure add5;
+    public static final java.lang.Class Point;
+    static final gnu.math.IntNum Lit0;
+    public static demo $instance;
+    static final gnu.mapping.SimpleSymbol Lit1;
+
+    public final void run(gnu.mapping.CallContext);
+    public static gnu.mapping.Procedure makeAdder(java.lang.Object);
+    public static java.lang.Object makeAdder$check(
+        gnu.mapping.Procedure, gnu.mapping.CallContext);
+    public static {};
+    public demo();
+  }
+
+  * `make-adder` is the CompiledProc field; `add5` is a plain
+    Procedure-valued top-level definition; `Point` is a class literal;
+    Lit0 is the constant 5 and Lit1 the symbol `make-adder`.
+  * run(CallContext) executes the top-level actions: it loads Lit0,
+    calls makeAdder(Object), and stores the result in add5.  The ctx
+    consumer is saved in a local but this module has no value to write.
+  * <clinit> builds the literal fields, $instance, the CompiledProc for
+    make-adder with CompiledProc.makeResultToObject(class demo,
+    MethodHandle REF_invokeStatic demo.makeAdder$check, Lit1, 4097), and
+    the Point class literal.  4097 = 0x1001 = min 1, max 1 (Procedure
+    minArgs/maxArgs are num & 0xFFF and num >> 12).
+  * <init> calls ModuleBody.<init> and ModuleInfo.register(this).
+
+Frame class for the closure (abridged):
+
+  public class demo$frame extends gnu.expr.ModuleBody {
+    java.lang.Object n;
+    final gnu.expr.CompiledProc lambda$Fn1;
+
+    public demo$frame();
+    java.lang.Object lambda1(java.lang.Object);
+    public static java.lang.Object lambda1$check(
+        gnu.mapping.Procedure, gnu.mapping.CallContext);
+  }
+
+  * `n` is the captured variable; `lambda$Fn1` is the CompiledProc for
+    the inner lambda, initialized in the frame constructor with a
+    MethodHandle to lambda1$check.
+  * lambda1 is an instance method, so the frame is `this`; it calls
+    AddOp.apply2(1, x, this.n).  The static $check wrapper casts its
+    Procedure argument to CompiledProc, calls getModule() to recover the
+    frame, and invokes lambda1.
+
+Point (abridged):
+
+  public class Point {
+    public int x; public int y;
+    private void $finit$();
+    public Point(int, int);
+    public int sum();
+    public int f(int);
+    public int f(int, int);
+  }
+
+  * $finit$ stores the field initializers (x=0, y=0); Point(int,int)
+    calls Object.<init>, then $finit$, then the *init* body (set! x,
+    set! y).
+  * sum() is aload_0/getfield x, aload_0/getfield y, iadd, ireturn.
+  * f(int) is the forwarding stub for the optional argument:
+    aload_0, iload_1, iconst_2, invokevirtual f:(II)I, ireturn.
+    f(int,int) is the real body, iload_1 iload_2 iadd ireturn.
+    Section 43 explains why the stub exists.
+
+Try/catch (a function safe-div with a handler for
+java.lang.ArithmeticException) compiles to an exception-table entry,
+not to a branch:
+
+  Exception table:
+     from    to  target type
+         0    12      12   Class java/lang/ArithmeticException
+
+  The handler stores the literal symbol `div0` and jumps to the shared
+  return.  CodeAttr.emitTryStart/emitTryCatchEnd produce this entry; the
+  writer replays it as the Code attribute's exception_table.  The
+  StackMapTable frames at the handler and after the join are the same
+  mechanism described in sections 9-13.
+
+43. FORWARDING STUBS FOR OPTIONAL AND REST ARGUMENTS
+====================================================
+
+A method with #!optional or #!rest supports more than one argument
+count.  addMethodFor (LambdaExp.java) declares one gnu.bytecode.Method
+per supported arity in primBodyMethods[], plus the real body as the last
+entry, and compileAsMethod compiles that last entry.  numStubs is the
+number of forwarding entries.  When HAS_NONTRIVIAL_DEFAULT is unset
+(the ordinary case) getMainMethod() returns the last entry too, which
+is what ClassExp.compileMembers uses; when it is set, getMainMethod()
+returns the second-to-last entry.  That flag comes from an optional
+specifier that names an explicit supplied parameter, and the mismatch
+is why compileClassMethodStubs deliberately returns without emitting
+stubs in that case (section 43's limits).  For an ordinary function
+primMethods and primBodyMethods are the same array; for a pair class
+primMethods are the abstract interface methods and primBodyMethods the
+static implementations, so only the latter need bodies.
+
+A forwarding stub for arity i does the following, all through CodeAttr:
+
+  1. Push the receiver: emitPushThis() for an instance method, or
+     emitLoad(arg0) when a pair-class static implementation carries the
+     instance as its first argument.
+  2. Load the min_args+i supplied arguments from arg1... (the class
+     path skips the implicit "$this$" declaration and binds it to arg0
+     for a default that mentions `this`).
+  3. Supply the remaining defaults.  A constant is pushed directly; a
+     non-constant default in a supplied-flag method becomes
+     emitPushDefaultValue(decl.getType()) plus a 0 flag; a #!rest that
+     is not filled becomes the empty list or an empty array (LList or
+     java.lang.Object[]; other rest element types are not implemented
+     and throw "unimplemented #!rest type").
+  4. Invoke the next arity: emitInvokeStatic for a static method,
+     emitInvokeVirtual for an instance method, emitInvokeSpecial for a
+     constructor (a this(...) chain).
+  5. emitReturn().
+
+The original defect: compileAsMethod emitted those stubs, but
+ClassExp.compileMembers compiled only getMainMethod(), so every extra
+arity Method reached the writer without a Code attribute.  The class
+failed to load with
+
+  ClassFormatError: Absent Code attribute in method that is not
+  native or abstract
+
+The fix is LambdaExp.compileClassMethodStubs(Compilation), called by
+ClassExp.compileMembers before comp.method.initCode().  It restores
+comp.method, comp.curLambda, comp.curClass, comp.callContextVar and the
+declaration flags, so the body compilation is unchanged.  Three shapes
+are not modeled and keep the old failure: a default value that refers to
+a field (the default expression is rewritten in the wrong scope, which
+would be a VerifyError); a constructor of a class that also takes a
+lexical link; and an optional specifier that names an explicit supplied
+parameter, where getMainMethod() and the body slot disagree as described
+above.  #!key is a different defect (it declares no stub at all) and is
+not covered by this machinery.
+
+What the writer finally sees for Point.f is exactly the shape in
+section 42: a two-method pair with the stub forwarding through the
+invokevirtual f:(II)I sequence, and a StackMapTable with one frame per
+branch.
+
+
+-- end of BYTECODE --

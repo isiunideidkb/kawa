@@ -1,0 +1,1935 @@
+Kawa 3.1.1 / Scheme-only tree / reference paper
+
+================================================================================
+Kawa (Scheme-only) USER MANUAL
+================================================================================
+
+Building, running, compiling and using the trimmed Scheme implementation
+
+Document    USER-MANUAL.html — the user-facing manual
+-----------+-----------------------------------------
+Applies to  Kawa 3.1.1, trimmed to the Scheme implementation only
+Audience    people who build, run, compile, or teach with this tree
+Format      single-file XHTML 1.1, CSS 2.0, no JavaScript
+Companion   INTERNAL-MANUAL.html for the source-level view; BYTECODE (plain text) for the class-file format
+
+Contents
+--------
+
+1. Scope, provenance, and what was removed
+2. Files, build, and build failures
+3. Running Kawa
+4. Lexical and datum syntax
+5. Program structure
+6. Control features
+7. Symbols, namespaces, keywords
+8. Procedures and argument lists
+9. Numbers, characters, strings
+10. Lists, vectors, arrays, streams, hash tables
+11. Eval, environments, parameters
+12. Input, output, files, paths
+13. Types, classes, records
+14. Java interoperability
+15. Modules and libraries
+16. Compiling and packaging
+17. Robustness contracts and limits
+18. Troubleshooting
+19. Documents and provenance
+20. Coverage map against the GNU Kawa manual
+21. Building and testing with the ASM jars
+22. Compiled classes, the reader, and the limits
+23. Appendix A: library module index
+24. Appendix B: syntax-to-implementation index
+25. Appendix C: glossary
+
+1. Scope, provenance, and what was removed
+------------------------------------------
+
+This is Kawa, but only the part that implements Scheme: the reader, the translator and macro
+expander, the compiler, the run-time, and the Scheme libraries. The tree is derived from upstream
+Kawa 3.1.1. It is not a distribution of the full Kawa project, and it is not a fork with new
+features: it is a trimmed tree whose interfaces are deliberately smaller than upstream's.
+
+The two layers are the key to reading the source:
+
+Layer              Packages                                  What it is                                Depends on kawa.*?
+------------------+------------------------------------------+------------------------------------------+-------------------
+library layer      gnu.bytecode, gnu.expr, gnu.lists, gnu.mapping, gnu.math, gnu.text, gnu.kawa.*  reusable JVM class emitter, generic Lisp compiler, object model, numeric tower, ports, reader, reflection, formatting  never
+application layer  kawa.lang, kawa.standard, kawa.lib, kawa.repl, kawa.Shell  Scheme syntax, module forms, the Scheme library, the command line and REPL  yes, downward only
+
+The dependency rule is not cosmetic. It is what allows gnu.expr to compile a Lisp-family language
+without knowing what define means, and it is why a patch to Scheme syntax belongs in kawa.standard,
+not in the compiler core.
+
+1.1 Removed subsystems
+
+Removed                                   Why it could go                           What is left behind
+-----------------------------------------+------------------------------------------+-----------------------------------------
+XQuery, Q2, XML, XSLT, SAX, XML literals  separate languages and node models; not needed to compile Scheme  tombstones in gnu.expr.Language, ReaderDispatch, DisplayFormat; the < reader macro is gone
+Common Lisp, ECMAScript, JEmacs           separate language implementations         Language.languages holds only Scheme variants
+BRL, KRL, servlets, Echo2                 web application layers                    kawa.repl no longer has --http-*; no servlet targets
+Android, JavaFX, Swing, SWT views, GUI console  UI toolkits with third-party or desktop dependencies  -w, startGuiConsole, browseManual can only report that no viewer exists
+Kawa language server, JLine input port    third-party dependencies (org.eclipse.lsp4j, org.jline); the root cause of the first 248 compile errors  TtyInPort is always the plain port; kawa.langserver is gone
+Documentation tree, Debian and NetBeans projects, autotools files  not part of a source-only Scheme build    this manual and CHANGELOG replace the documentation; there is no make
+Upstream test suite                       it assumed the deleted subsystems and external helpers  a self-contained Scheme suite lives under tests/ and runs through the built kawa.repl; see 21.3
+
+Everything that remains can be built with Ant and a JDK. There is no Maven, no Gradle, no configure,
+and no downloaded jar other than the Ant classes used by the build helper tasks.
+
+1.2 What this manual covers
+
+The reference chapters follow the structure of the GNU Kawa reference (pt01.html): usage, syntax,
+program structure, control, symbols and namespaces, procedures, numbers, characters and text, data
+structures, eval and environments, debugging, I/O and files, types, objects/classes/modules, and
+miscellaneous system facilities. Chapters that described XML, XQuery, servlets, Android, JavaFX,
+pictures, or the full Kawa language framework are deliberately absent; where their absence changes
+behaviour, this manual says so.
+
+The manual describes this tree, not upstream. If a feature is not mentioned here, check the source
+before assuming it exists: kawa/lib and kawa/standard are the authority, and Appendix A lists every
+library module and its visible-name count; INTERNAL-MANUAL.html Appendix B has the mechanical name
+list.
+
+2. Files, build, and build failures
+-----------------------------------
+
+2.1 Requirements
+
+- A JDK, version 8 or newer. The tree is tested against JDK 21; the source and target level are
+  pinned to 8 so that modern javac accepts the sources without a bootclasspath.
+- Ant 1.6.3 or newer. The build uses the built-in javac task and two custom tasks compiled from
+  gnu/kawa/ant.
+- No network access is needed after the tree is unpacked. The build needs two libraries, and both
+  are available without downloading: Ant's own classes, for the two custom Ant tasks (build.xml
+  names a lib/ext/ant.jar path on that javac, but the path is not a file in the tree;
+  includeantruntime="true" is what actually supplies the classes); and the five ASM 9.6 jars in lib/
+  (asm, asm-tree, asm-commons, asm-analysis, asm-util) for the class-file writer and reader. The ASM
+  jars are ordinary files in the tree; the build does not fetch them.
+
+2.2 The tree at a glance
+
+Path                                      Contents
+-----------------------------------------+-----------------------------------------
+build.xml                                 the only build file; targets are listed in section 2.4
+build.properties                          local overrides, all optional and commented out
+bin/kawa.sh.in                            launcher template, expanded to bin/kawa.sh
+lib/asm-*.jar                             the five ASM 9.6 jars the class-file writer and reader depend on; part of the tree, not build output
+tests/                                    the Scheme test suite and its README, run by ant test
+BYTECODE                                  plain-text paper on the class-file format, the writer, and the reader
+gnu/                                      library layer: bytecode, expr, lists, mapping, math, text, kawa subpackages
+kawa/                                     application layer: lang, standard, lib, repl, Shell, Telnet
+CHANGELOG                                 deletions, patches, build changes, audit record
+INTERNAL-MANUAL.html                      source-level architecture and package map
+USER-MANUAL.html                          this file
+TODO.old, NEWS.old, ANNOUNCE.old, INSTALL.old  historical papers, frozen; not instructions
+
+2.3 Build commands
+
+ant                 # everything: classes, lib/kawa.jar, bin/kawa.sh
+ant classes         # Java classes + kawa/lib + gnu/kawa/slib, no jar
+ant jar             # classes, then jar (creates lib/ if needed)
+ant test            # classes, then the whole Scheme test suite
+ant test-core       # one group; also test-objects, test-libs,
+                    # test-manual, test-syntax, test-data, test-java,
+                    # test-reader, test-load, test-compile, test-smoke
+ant clean           # remove classes, generated launchers and vector
+                    # sources, tools, jar (char-tables.iscm is regenerated
+                    # by every build and is left in place)
+bin/kawa.sh         # run the built tree (Unix)
+java -cp lib/kawa.jar kawa.repl
+
+The default target is all; jar depends on classes and creates lib/ before writing lib/kawa.jar. This
+matters on a fresh checkout: the lib directory is not in the source tree.
+
+2.4 Target graph
+
+Target                                    Depends on
+-----------------------------------------+-----------------------------------------
+all                                       select-java-auto, classes, jar, kawa.sh, kawa.bat
+default                                   all
+classes                                   java-classes, lib-scm-classes, slib-scm-classes
+run                                       classes
+build-settings                            build-tools
+build-tools                               none
+select-java1                              build-settings
+select-java2                              build-settings
+select-java4                              build-settings
+select-java5                              build-settings
+select-java6                              build-settings
+select-java7                              build-settings
+select-java8                              build-settings
+select-java-auto                          none
+preprocess                                build-tools, build-settings
+make-char-tables                          java-classes
+generate-simplevector-files               build-tools
+kawa.sh                                   build-settings
+java-classes                              preprocess,generate-simplevector-files
+lib-scm-classes                           java-classes
+slib-scm-classes                          java-classes, make-char-tables
+script-factory-scheme                     none
+jar                                       classes, script-factory-scheme
+kawa.bat                                  build-settings
+clean-build                               none
+clean-generated-simplevector-files        none
+clean-tools                               none
+clean-dist                                none
+clean                                     clean-build, clean-tools, clean-dist
+test                                      test-smoke, test-core, test-objects, test-libs, test-manual, test-syntax, test-data, test-java, test-reader, test-meta, test-cli, test-load, test-compile
+test-smoke, test-core, test-objects, test-libs, test-manual, test-syntax, test-data, test-java, test-reader, test-meta, test-cli, test-load, test-compile  classes (test-compile also test-init)
+
+The build has five phases that can fail independently:
+
+build-tools ---- javac PreProcess + Ant tasks into tools/
+      |
+build-settings - Java feature flags, source/target, preprocess flags
+      |
+preprocess ---- kawa/Version.java.in -> kawa/Version.java
+      |
+generate-simplevector-files -- 16 PrimVector subclasses
+      |
+java-classes -- javac the surviving Java packages
+      |
+lib-scm-classes -- kawac, three batches of kawa/lib/*.scm
+      |
+slib-scm-classes -- kawac, gnu/kawa/slib/*.scm + generated char tables
+      |
+classes -- jar -- bin/kawa.sh
+
+Why three batches? The Scheme library has compile-time dependencies. Batch 1 builds the core (reader
+syntax, lists, numbers, ports, R7RS base). Batch 2 builds modules that import batch 1 (enums,
+SRFI-8/26/95, R6RS hashtables/lists/sorting). Batch 3 builds optional and heavier modules
+(quaternions, pretty-printer, rotations, SRFI-197/253). A failure in batch 3 does not invalidate
+batches 1 and 2, but ant stops at the first failing batch.
+
+2.5 Expected warnings
+
+Warning                              Meaning                                   Action
+------------------------------------+------------------------------------------+-----------------------------------------
+-source 8 without bootclasspath      javac is compiling for an older platform than the running JDK  ignore; it is deliberate
+[removal] Object.finalize()          four runtime classes still define finalizers  ignore; removing them is a behavioural change
+[removal] Thread.stop / ThreadDeath  the old Telnet and Shell code paths       ignore unless you use those paths
+uses unchecked or unsafe operations  raw types in the old code base            do not add -Werror
+
+2.6 Build failures seen in practice
+
+Message                                   Cause                                     Fix
+-----------------------------------------+------------------------------------------+-----------------------------------------
+package org.jline... does not exist       JLineInPort survived the trim             delete the file and its reflection hook; already done here
+package org.eclipse.lsp4j... does not exist  kawa/langserver survived the trim         delete the package; already done here
+incompatible types: String cannot be converted to int in Version.java  JAVA_SOURCE token was not substituted     run preprocess; ensure preprocess.overwrite=true
+cannot find symbol: var / var as a type   Java 10 syntax at source=8                spell the type, or raise -Djavac.source=11
+cannot convert literal (of type <null>) to Type path  a typed let mixes a #!null branch with a path  move the #!null branch outside the typed binding (done in misc.scm)
+exported but never defined: ...           an (export ...) name lost its provider in the trim  delete the name; do not invent a definition
+lib (No such file or directory) from the jar task  the lib/ directory does not exist in a fresh tree  fixed: the jar target creates it
+
+3. Running Kawa
+---------------
+
+3.1 Three ways to start
+
+bin/kawa.sh                          # sets CLASSPATH and invokes java
+java -cp lib/kawa.jar kawa.repl      # explicit, works anywhere
+java -cp lib/kawa.jar kawa.repl -e '(display (+ 1 2))'
+
+The launcher is a generated shell script; it does not require JAVA_HOME. If java is not on PATH, set
+it before running.
+
+3.2 Command-line options
+
+Option                                    Effect                                    Status
+-----------------------------------------+------------------------------------------+-----------------------------------------
+Action (one action per run; later file arguments belong to it)
+-e <expr>                                 evaluate one expression and exit          supported
+-c <expr>                                 like -e, after running the init file      supported
+-f <file>                                 interpret a file                          supported
+-C <file> ...                             compile files to .class; options before -C apply  supported
+-s, --                                    force interactive console input           supported
+--scriptN <file>                          read a file after skipping N header lines; N is attached  supported
+Compilation
+-d <dir>                                  directory for generated classes           supported
+-P <prefix>                               package prefix for generated class names  supported
+-T <name>                                 top-level class name                      supported
+--target <version>, -target <version>     class-file major version = 44 + version; range 6..50  supported
+--main                                    generate a main method; default export becomes none  supported
+--applet                                  set the applet parse flag (no applet runtime remains)  accepted
+--full-tailcalls / --no-full-tailcalls    trampoline every tail position through a jump to method start  supported
+--module-static, --module-static-run, --module-nonstatic, --no-module-static  module class shape; -run runs the body in <clinit>  supported
+--inline, --no-inline, --inline=none      enable/disable procedure inlining         supported
+--cps                                     use the CPS call convention for continuations  supported, slow
+--pedantic                                require pedantic language mode (Language.requirePedantic)  supported
+--enable-anf                              insert administrative normal form before code generation  supported
+--with-arg-count=N                        fill command-line with N placeholders before the next action's arguments  supported
+Output and REPL
+--output-format <fmt>, --format <fmt>     top-level result format (scheme, readable, ...)  supported
+--server <port>                           telnet server; - chooses an ephemeral port  supported
+--connect <port>                          connect the REPL to an already running server  supported
+--console / --no-console                  force or forbid the console/GUI fallback check  supported
+-D<key>=<value>                           set a Java system property for this process  supported
+\<option> ...                             read the rest of that line as whitespace-separated arguments (a file header trick)  supported
+Diagnostics
+--debug-print-expr, --debug-print-final-expr, --debug-dump-zip  compiler debugging: parsed tree, optimized tree, in-memory zip  supported
+--debug-print-anf                         print the ANF tree; only meaningful with --enable-anf  supported
+--debug-syntax-pattern-match              trace syntax-case pattern matching        supported
+--debug-error-prints-stack-trace, --debug-warning-prints-stack-trace  add Java traces to diagnostics            supported
+--diagnostic-strip-directories            strip directory prefixes from diagnostic positions  supported
+--help, --author, --version               usage, copyright, version                 supported
+Removed or unavailable
+--browse-manual                           report that no viewer exists              degraded: JavaFX/HttpServer viewers removed
+-w                                        GUI console                               removed: prints "not available" and exits; use -s for the terminal REPL
+--servlet                                 old output mode                           removed: prints "not available" and exits
+--http-*, --langserver                    web server / language server              removed; unknown option
+
+Ordering is significant and is not the usual GNU getopt rule:
+
+- an action option (-e, -c, -f, -C, -s, --, --script) consumes the rest of the command line as its
+  file/expression arguments where applicable, so put it last;
+- compilation options belong before -C; after -C they are file names;
+- a later action replaces an earlier one, but the earlier action's arguments are not re-interpreted;
+  a run with two actions is a usage error in spirit even when it does not diagnose one;
+- -s and -- are console actions, not an end-of-options marker; a file named -foo.scm must be given
+  as ./-foo.scm.
+
+A bare kawa.repl with no action starts the REPL. A non-interactive stdin still starts the REPL
+unless --no-console is given; see 17.2 for the removed GUI fallback.
+
+3.3 The REPL
+
+The prompt is #|kawa:1|#. The REPL reads a complete program unit, evaluates it, prints the value of
+each expression (as with display), and keeps definitions for later units. An error does not exit the
+REPL; compilation errors in batch mode do exit.
+
+#|kawa:1|# (define (square x) (* x x))
+#|kawa:2|# (square 12)
+144
+#|kawa:3|# (exit)
+
+Ctrl-D (end of file) also exits. (exit) is a Scheme procedure; it throws gnu.kawa.util.ExitCalled,
+which the shell converts to the requested status.
+
+3.4 Scripts
+
+A Scheme file may start with a Unix shebang. Kawa treats #!/ at the very beginning of a file as a
+comment, including continuation lines ending in a backslash. This is the reader's shebang-comment,
+not a shell-only trick:
+
+#!/usr/bin/kawa
+(display "hello")
+(newline)
+
+-f interprets a file; -C compiles it. --scriptN <file> skips the first N lines of the file before
+reading, for scripts whose header is not Scheme. The count is part of the option token: --script3
+works, while --script 3 treats "3" as the file name. A bare --script <file> skips no lines. -s and
+-- are aliases that force the interactive console, not the end-of-options marker: both are listed
+as "start reading commands interactively" and neither makes later arguments non-options.
+
+3.5 Exit status
+
+- 0 — normal exit, or (exit 0).
+- 255 — bad option, uncaught Scheme error, or a failed -e/-f/-C action; this is what a POSIX shell
+  reports for the Java call System.exit(-1).
+- 1 — a meta-argument (`\`) usage/parse failure in kawa.repl.
+- the argument of (exit n) — passed through.
+
+4. Lexical and datum syntax
+---------------------------
+
+This chapter mirrors the GNU Kawa syntax reference, restricted to the features that survive in this
+tree. The reader is gnu.kawa.lispexpr.LispReader; the dispatch table is ReadTable and
+ReaderDispatch.
+
+4.1 Comments and whitespace
+
+- ; starts a line comment.
+- #| ... |# is a nested block comment.
+- #; comments out the next datum, even a multi-line one.
+- #!/ at the very beginning of a file skips the line, and continues skipping while the last
+  non-whitespace character is a backslash.
+- Whitespace includes space, tab, newline, carriage return, form feed, line tabulation, and Unicode
+  categories Zs, Zl, Zp.
+- Case is significant for identifiers and character names, but not for booleans, numbers, or
+  hexadecimal digits.
+- #!fold-case and #!no-fold-case are reader directives; they may appear wherever a comment may, and
+  affect subsequent identifiers read from the same port.
+
+4.2 Identifiers
+
+An identifier begins with a letter or a special initial (! $ % & * / < = > ? ^ _ ~), continues with
+letters, digits, and special subsequent characters (+ - . @), and may contain Unicode letters,
+marks, and digits. Three forms need special mention:
+
+- +, -, and ... are identifiers.
+- A backslash before any character (except x) makes that character a letter: H\ello is the
+  identifier Hello.
+- Vertical bars quote a whole sequence: |hello world| is one identifier, including the space.
+- \x<hex>; is an inline hexadecimal escape, valid in identifiers, characters, and strings.
+
+The colon is special: it is the property-access operator, not an ordinary identifier character. See
+section 4.6.
+
+4.3 Numbers
+
+Kawa accepts the full Scheme numeric syntax plus Java-friendly exponent markers:
+
+Form                Resulting type                            Example
+-------------------+------------------------------------------+-------------------
+integer, no prefix  exact integer (gnu.math.IntNum or a small Java integer)  42, -7
+#b, #o, #d, #x      exact integer in base 2, 8, 10, 16        #x1A, #b1010
+#e, #i              force exact / inexact                     #e1.5, #i3
+1/3                 exact rational (RatNum)                   2/4 reduces to 1/2
+12.5, 12e2          inexact real (DFloNum)                    12e2 is 1200.0
+12s2, 12f2          primitive float                           12f2
+12d2                primitive double                          12d2
+12l2                java.math.BigDecimal                      12l2
+1+2i, 1@2           complex number (Complex)                  3+4i
+
+The exponent marker is part of the number, not a separate token. #e and #i may be combined with a
+radix prefix (#e#x10), in either order. Exactness is a property of the value, not of the Java class:
+1 and 1.0 are different numbers.
+
+4.4 Datum labels and cycles
+
+#n=datum labels a datum; #n# refers back to it. Together they express shared and circular structure.
+A reference can only appear to the right of its label, and #n=#n# is an error because the labelled
+object would be undefined.
+
+(let ((x (list 'a 'b 'c)))
+  (set-cdr! (cddr x) x)
+  x)  =>  #0=(a b c . #0#)
+
+4.5 Hash-prefixed forms
+
+Syntax                               Meaning                                   Status in this tree
+------------------------------------+------------------------------------------+-----------------------------------------
+#:keyword                            Guile-style keyword                       supported
+#\char                               character literal                         supported
+#!name                               special named constant (#!eof, #!void, #!null, #!default, #!optional, #!rest, #!key)  supported where the form expects it
+#'datum, #`datum, #,datum, #,@datum  syntax/quasisyntax/unsyntax abbreviations for syntax-case  supported
+#,(name ...)                         named constructor; conflicts with unsyntax, only outside a template  deprecated but present
+#( ... )                             vector literal                            supported
+#| ... |#                            nested comment                            supported
+#/regex/                             regular-expression literal                supported by the reader; see (kawa regex)
+#< ...                               XML literal                               removed with gnu.kawa.xml; the dispatch entry is gone
+#;datum                              datum comment                             supported
+#n=, #n#                             datum labels and back-references          supported
+#2a(...)                             rank-2 array literal (also #3a, #4a, ...)  supported
+#b, #o, #d, #x, #Nr                  radix prefixes                            supported
+#e, #i                               exactness prefixes                        supported
+#f, #false; #t, #true                booleans                                  supported
+#f32(...), #f64(...)                 uniform float vectors                     supported
+#s8(...), #s16, #s32, #s64           signed uniform vectors                    supported
+#u8(...), #u16, #u32, #u64           unsigned uniform vectors / bytevectors    supported
+
+Named constructors still accepted include (path ...), (filepath ...), (URI ...), (symbol ...),
+(namespace ...), and (duration ...). (symbol local-name uri prefix) creates a compound symbol; see
+section 7.
+
+4.6 Colon notation
+
+owner:part is reader syntax for ($lookup$ owner (quasiquote part)). The owner is evaluated; the part
+is a name, or an expression after a comma. Evaluation picks the first matching rule:
+
+1. If the owner implements gnu.mapping.HasNamedParts, call its get. A Namespace is the special case:
+   the result is a compound symbol in that namespace.
+2. If the owner is a java.lang.Class or gnu.bytecode.ObjectType, the result is the static member
+   (field, method, or nested class) with that name.
+3. If the owner is a java.lang.Package, the result is a class or sub-package.
+4. Otherwise the result is an instance member (field or method).
+
+Expression                Meaning                    Note
+-------------------------+---------------------------+-----------------------------------------
+(obj:method arg ...)      invoke an instance method  most common form
+(Class:method arg ...)    invoke a static method     ambiguous with instance methods; use invoke-static if needed
+Class:field               read a static field        set! writes it
+obj:field                 read an instance field     property getter may be used instead
+(Class:<>)                the type object            present but deprecated; write Class
+(Class:@ expr)            cast                       deprecated but present; write (->Class expr) instead
+(Class:instanceof? expr)  type test                  not available in this tree; write (instance? expr Class)
+(Class:new arg ...)       construct                  deprecated but present; write (Class arg ...)
+expr:length               array length               a:length, not a:.length
+
+Colon notation cannot invoke an instance method of a Class object, because rule 2 matches first. Use
+(invoke java.util.List 'getDeclaredMethod ...) for that.
+
+4.7 Abbreviations
+
+Reader form      Expansion
+----------------+-----------------------------------------
+'datum           (quote datum)
+`datum           (quasiquote datum)
+,datum           (unquote datum)
+,@datum          (unquote-splicing datum)
+#'datum          (syntax datum)
+#`datum          (quasisyntax datum)
+#,datum          (unsyntax datum), only inside #`
+#,@datum         (unsyntax-splicing datum)
+datum1:datum2    ($lookup$ datum1 (quasiquote datum2))
+[e ...]          ($bracket-list$ e ...), a vector
+operator[e ...]  bracket apply is not implemented in this tree
+
+Square brackets build a vector: [a b] reads as #(a b), and (vector? [1 2]) is true. The bracket
+apply operator (arr[0]) is not implemented in this tree; the reader reports "unrecognized syntax:
+type[args]". Use (vector-ref v i) or (a i) for a Java array.
+
+4.8 Programs, bodies, and definitions
+
+A program unit is a sequence of definitions and expressions, optionally preceded by one or more
+define-library forms. A file is normally one program unit; the REPL reads one unit at a time.
+
+A body (of lambda, let, let*, letrec, letrec*, let-values, let*-values, or a definition with a body)
+may contain definitions and expressions in any order, ending with an expression. Definitions are
+visible throughout the body, not only after their textual position. The expansion is equivalent to
+letrec*; a definition after an expression is treated as a dummy definition plus a set!.
+
+(let ((x 5))
+  (define foo (lambda (y) (bar x y)))
+  (define bar (lambda (a b) (+ (* a b) a)))
+  (foo (+ x 3)))
+=> 45
+
+The first two lines of a source file may contain an encoding specification in a comment, for example
+;; -*- coding: utf-8 -*-. The reader honours it only for ASCII-compatible encodings and only before
+any non-ASCII character.
+
+4.9 Macros
+
+Macros are compile-time bindings in the same namespace as variables. define-syntax, let-syntax, and
+letrec-syntax bind a transformer; syntax-rules provides the pattern language, syntax-case allows
+arbitrary Scheme code at expansion time.
+
+- Patterns support literals, _, ellipsis, improper lists, and vectors. The first element of the
+  outer pattern is the keyword and is not matched.
+- Hygiene: identifiers introduced by a transformer are renamed to avoid capture; free identifiers in
+  the template keep the binding visible where the transformer was defined.
+- #' and #` are syntax quotation; inside #`, #, and #,@ escape to unsyntax and unsyntax-splicing.
+- syntax-error reports an error at expansion time; report-syntax-error is the procedure form.
+- defmacro and define-macro are deprecated but still work; they are non-hygienic.
+- (require 'syntax-utils) provides expand for debugging macro expansion.
+
+4.10 Conditional compilation
+
+cond-expand selects a clause by feature. Features come from IfFeature: kawa, scheme, r5rs, r6rs,
+r7rs, Java version features, OS and architecture features, and features provided by provide. The
+else clause must be last.
+
+(cond-expand
+  (java-11 (display "modern"))
+  (else    (display "old")))
+
+On JDK 21, java-21 is present, and java-6 through java-11 are also present. This is not a general
+"all lower versions" rule: IfFeature adds the exact feature for a version above 20, then clamps the
+counted loop bound to 11, so java-12 through java-20 are absent. java-17 is not implied by 21; test
+the exact feature or use (java-version).
+
+5. Program structure
+--------------------
+
+5.1 Booleans and conditionals
+
+Only #f and Java null (#!null) are false in a Scheme conditional. 0 and the empty list are true.
+#!null is not eq? to #f; it is a distinct value that the conditional treats as false, matching the
+host-language convention.
+
+- (if test then [else]); the else branch defaults to #!void.
+- (cond (test expr ...) ... (else expr ...)), (case key ((datum ...) expr ...) ...).
+- (and ...), (or ...), (not x), (when test body ...), (unless test body ...).
+- (do ((var init step) ...) (test result ...) body ...).
+
+5.2 Definitions and binding
+
+Form                                     Purpose                                   Notes
+----------------------------------------+------------------------------------------+---------------------------------------
+(define name value)                      top-level or body definition              procedure shorthand (define (f x) ...)
+(define-private ...)                     not exported from a module                same syntax as define
+(define-constant name value)             immutable binding, inlined                value must be compile-time constant
+(define-early-constant ...)              constant visible to earlier forms         for macros and aliases
+(define-alias alias target)              another name for a binding, type, or class  no new storage
+(define-variable name value)             declares a variable without initializing  type checking
+(let ((x e) ...) body)                   parallel binding                          inits see outer scope
+(let* ...)                               sequential binding                        each init sees previous
+(letrec ...), (letrec* ...)              recursive binding                         * initializes left to right
+(let-values (((a b) expr) ...) body)     multiple-value binding                    parallel; let*-values sequential
+(fluid-let ((var value) ...) body)       dynamic binding of a location             restores on exit, even on escape
+(parameterize ((param value) ...) body)  dynamic binding of a parameter object     preferred modern form
+
+A definition pattern may include a type: (define x::int 3), (define (f (x::int)) ::int ...). The
+type is a compile-time constraint, not a runtime check on every call; a wrong value is a
+compile-time error where the compiler can see it, otherwise a cast error at the boundary.
+
+5.3 Lazy evaluation
+
+- (delay expr) creates a promise; (delay-force expr) chains without stack growth.
+- (force p) computes and memoizes; (promise? x) tests; (make-promise v) wraps a value.
+- (make-promise #!null) is a blank promise: forcing it returns #!null and does not memoize a value.
+- Kawa has lazy/eager type annotations (::lazy, ::eager) for forcing at boundaries. They are
+  documented in the source, not used by the R7RS library.
+
+5.4 Exceptions
+
+Kawa supports R6RS/R7RS exception handlers and Java exceptions in the same form:
+
+(try-catch
+  (begin (risk) (safe))
+  (e java.lang.Exception ex
+    (display "caught: ") (display ex) (newline)))
+
+(try-finally
+  (risk)
+  (cleanup))
+
+- try-catch is the Kawa syntax; each handler clause is written (e Type var body ...). It accepts
+  several such clauses, tried in order. There is no (catch ...) or (finally ...) clause spelling in
+  this reader.
+- try-finally is a separate form, not part of try-catch; its second body always runs.
+- guard (R7RS) is provided by the exceptions library; with-exception-handler, raise, and
+  raise-continuable follow the report.
+- error, throw, assertion-violation, and syntax-error create condition objects; the condition
+  classes are in kawa.lib.ExceptionClasses.
+- Java exceptions are Scheme conditions: an e clause may name a Java class, and the object is the
+  original exception.
+
+5.5 Threads
+
+(kawa lib thread) is the thread module of this tree. It exports future, sleep and runnable: (future
+expr) starts a gnu.mapping.Future (a Thread), and (invoke f 'getValue) joins it and returns its
+value. (sleep n) takes a duration quantity. The R6RS thread-start! / thread-join! family is not
+bound in this tree; use the JVM thread API directly when needed.
+
+5.6 System inquiry
+
+(features) returns the feature list used by cond-expand; it contains kawa-3.1.1, kawa, r7rs, the
+java-N floor features and the OS/architecture names. From (scheme time) come current-second,
+current-jiffy and jiffies-per-second; from (scheme process-context) come get-environment-variable,
+get-environment-variables and command-line. current-time and java-version are not bound in this
+tree. Process creation is not part of it either: the run-process primitive and the POSIX process
+library were trimmed.
+
+6. Control features
+-------------------
+
+6.1 Mapping and folding
+
+map, for-each, vector-map, vector-for-each, string-map, string-for-each, fold-left, fold-right,
+filter, remove, partition, find, any, every come from (scheme base), (srfi 1), and (rnrs lists). The
+list versions stop at the shortest list; the vector versions require equal lengths.
+
+6.2 Multiple values
+
+(call-with-values
+  (lambda () (values 1 2 3))
+  (lambda (a b c) (+ a b c)))
+=> 6
+
+values constructs a gnu.mapping.Values tree, not a vector. A single value is returned directly; zero
+values are #!void. let-values, let*-values, define-values, and receive destructure them. A procedure
+that returns multiple values to a single-value context keeps the first; use call-with-values to be
+explicit.
+
+6.3 Continuations and dynamic wind
+
+- call-with-current-continuation / call/cc captures a continuation. Kawa implements escape-only
+  continuations efficiently; full re-entrant continuations are implemented by copying the stack in
+  the general case.
+- dynamic-wind runs before/after thunks around a body and cooperates with continuation jumps.
+- call-with-values, values, and dynamic-wind are primitives; guard is built on them.
+
+6.4 Procedure properties and generic procedures
+
+(procedure-property proc key [default]) and (set-procedure-property! proc key value) attach metadata
+to a procedure. Standard keys include name, setter, source, arity, and location.
+
+A generic procedure dispatches on argument types. Kawa's define-generic / define-method are part of
+the full language but not of the trimmed Scheme library; the surviving MethodProc and PrimProcedure
+machinery is used for Java overload resolution, not for user-level generic functions. Use
+case-lambda or explicit type tests instead.
+
+6.5 Partial application
+
+The primitive apply takes a procedure, zero or more leading arguments, and a final list (or ArgList)
+of the rest. apply is compiled specially: a known procedure can become a direct call; an unknown one
+goes through the procedure's applyToObjectMethod/applyToConsumerMethod handles (or applyN, which
+builds a CallContext). There is no Procedure.apply(CallContext); the handles have signature
+(Procedure, CallContext). There is no built-in partial application operator; write a lambda.
+
+7. Symbols, namespaces, keywords
+--------------------------------
+
+7.1 Symbols
+
+A symbol is an interned name. (string->symbol "x") returns the unique symbol named x in the current
+namespace; (symbol->string s) returns the name. (eq? 'a 'a) is true because symbols are interned.
+There is no gensym binding in this tree's library; a fresh uninterned symbol can only be made
+through the Java constructor (gnu.mapping.Symbol:makeUninterned "name"), and it is not something the
+manual recommends as a portable feature.
+
+7.2 Namespaces and compound symbols
+
+A namespace maps names to bindings. The default namespace is (namespace ""); (define-namespace name
+...) creates or selects one. A compound symbol is written prefix:suffix where prefix names a
+namespace; the reader represents it as a Symbol with a namespace field. The colon form is also the
+property-access syntax, so a compound symbol only exists where the left side resolves to a
+namespace.
+
+(define-namespace foo "class:java.lang.Integer")
+(foo:parseInt "42")  ; 42; the value names the class behind the namespace
+(namespace "foo")    ; the namespace object
+
+The value is mandatory: a bare (define-namespace foo) is rejected with "invalid syntax for
+define-namespace". A namespace created this way delegates member lookup to the named class.
+
+A namespace can have a prefix; an empty prefix prints as no prefix. Namespace.toString() in this
+tree was corrected to test prefix.length() != 0 rather than comparing the string by reference.
+
+7.3 Keywords
+
+#:name reads a keyword, and name: is the traditional spelling. A keyword is a gnu.expr.Keyword,
+which extends gnu.mapping.Symbol: it is self-evaluating and eq?-comparable, but it is also a symbol,
+so (symbol? 'foo:) is true alongside (keyword? 'foo:). This is not a disjoint type; do not use
+symbol? alone to tell keywords from ordinary symbols. Procedure calls may pass keywords after a
+#!key formal parameter; the callee receives them through an ArgList and CallContext.getKeyword.
+keyword->string returns the name without the colon.
+
+7.4 Special named constants
+
+Constant                     Meaning
+----------------------------+-----------------------------------------
+#!eof                        end-of-file object
+#!void                       unspecified value; also the value of (if #f #f)
+#!null                       Java null
+#!default                    default argument marker
+#!optional, #!rest, #!key    formal-argument markers, not values
+#!fold-case, #!no-fold-case  reader directives
+
+8. Procedures and argument lists
+--------------------------------
+
+8.1 Lambda
+
+(lambda (a b #!optional (c 3) #!rest rest #!key x y)
+  ...)
+
+Formal-argument markers can be combined in the order required, #!optional, #!rest, #!key. Optional
+parameters may have defaults: (c 3). A rest parameter collects the remaining arguments as a list,
+and that list includes any keyword pairs: (f 1 2 b: 3) with #!rest rest #!key b binds rest to (2 b:
+3) and b to 3. The getRestPlainList path deliberately does no keyword filtering, so a procedure that
+wants the keyword-free tail must use getRestArgsVector or inspect numKeywords. The compiler
+generates one Java method per useful arity when the defaults allow it, otherwise a varargs method
+whose name ends in $V.
+
+Type annotations are allowed on formals and on the result:
+
+(define (add (a ::int) (b ::int)) ::int
+  (+ a b))
+
+A typed procedure is still a Scheme procedure, but the compiler can emit primitive Java types and
+skip boxing at direct call sites.
+
+8.2 Arity and application
+
+(procedure? x) tests whether a value is callable. There is no procedure-arity binding in this tree;
+the nearest Java accessor is Procedure.numArgs(), a packed int, not a Scheme arity object. Treat it
+as an implementation detail, not as a portable feature. (apply p args) applies. Wrong argument
+counts raise a MethodProc match error, not a Java reflection error. Arity-specialized subclasses
+(Procedure0 ... Procedure4, ProcedureN, Procedure0or1, Procedure1or2) avoid a reflective call for
+common cases; they do not guarantee zero allocation.
+
+8.3 Case-lambda
+
+(define f
+  (case-lambda
+    (() 0)
+    ((x) x)
+    ((x y) (+ x y))))
+
+(scheme case-lambda) provides case-lambda. It compiles to a procedure that dispatches on argument
+count, not to a set of overloaded methods unless the compiler can see all call sites.
+
+8.4 Procedures as values and setters
+
+A procedure may have a setter: (setter p) returns the procedure that assigns through p, or #f. (set!
+(p x) v) uses it. This is how set-car!, vector-set!, and Java field setters are generalized.
+
+8.5 Procedure properties
+
+procedure-property is a weak association from procedure to key/value. It survives redefinition of
+the variable but not recompilation. The REPL uses it for source locations and names.
+
+9. Numbers, characters, strings
+-------------------------------
+
+9.1 The numeric tower
+
+            Number
+              |
+           Numeric
+              |
+   +----------+-----------+----------+-----------+
+   |          |           |          |           |
+ IntNum     RatNum     RealNum     Complex    Quantity
+ (exact)    (exact)       |           |       (unit/dimension)
+                       DFloNum    DComplex
+                       (inexact)  DQuaternion
+
+IntNum is arbitrary precision, backed by the MPN kernel (gnu.math.MPN). RatNum is an exact ratio of
+two IntNums and is always normalized. DFloNum wraps a Java double. Complex and Quaternion are
+exact/inexact generic complex values; DComplex and DQuaternion are the double specializations.
+Quantity adds a Unit and Dimensions.
+
+Exactness is independent of the Java representation. Arithmetic promotes: exact integer + exact
+rational stays exact; adding an inexact real makes the result inexact; a complex operand makes the
+result complex. exact->inexact on a real is complete, but on a Complex it is not:
+gnu.math.Complex.toInexact returns this when isExact(), so (exact->inexact 1+2i) is still exact and
+(inexact? (exact->inexact 1+2i)) is #f. Build a DComplex explicitly if an inexact complex is
+required; the conversion is an open defect (B-25), not a supported operation.
+
+9.2 Arithmetic procedures
+
++ - * /, quotient, remainder, modulo, gcd, lcm, expt, sqrt, exact->inexact, inexact->exact, floor,
+ceiling, truncate, round, number->string, string->number, min, max, abs, negative?, zero?,
+positive?, odd?, even?, finite?, infinite?, nan?. Comparisons = < > <= >= accept mixed exact/inexact
+operands and compare mathematically, not by Java promotion.
+
+quotient truncates toward zero; remainder has the sign of the dividend; modulo has the sign of the
+divisor. This is the R7RS distinction; do not assume Java's % for modulo.
+
+9.3 Bitwise operations
+
+bitwise-and, bitwise-ior, bitwise-xor, bitwise-not, arithmetic-shift, bit-count, integer-length,
+bit-set?, copy-bit, bit-field, bitwise-if, bitwise-bit-field, bitwise-fold, bitwise-for-each,
+bitwise-map come from (rnrs arithmetic bitwise) and (srfi 60). Negative integers use
+two's-complement semantics with infinite precision.
+
+9.4 Characters
+
+A Scheme character is a gnu.text.Char holding a Unicode scalar value, not a Java char. This matters
+for supplementary characters: (char->integer #\x1F600) is exact, while Java char cannot hold it.
+Character literals:
+
+Literal                                   Character
+-----------------------------------------+--------------------
+#\a                                       a
+#\space, #\newline, #\tab, #\return, #\backspace, #\escape, #\null  named characters
+#\x41;                                    Unicode scalar 0x41
+#\<                                       less-than sign
+
+Char values are interned through a weak table (gnu.text.Char.CharMap); ASCII characters live in a
+static array. Equality is value-based, but do not treat eq? on non-ASCII characters as a stable
+identity across garbage collection: the cache entry can disappear and a later Char with the same
+scalar can be a different object. Use char=?.
+
+Predicates: char-alphabetic?, char-numeric?, char-whitespace?, char-upper-case?, char-lower-case?,
+char-title-case?, char-general-category. Conversions: char-upcase, char-downcase, char-foldcase,
+char-titlecase.
+
+9.5 Strings
+
+A Scheme string is a gnu.lists.FString: a mutable, adjustable vector of 32-bit code points, so
+string-length counts Unicode scalar values and a supplementary character counts as one. string-ref
+returns a Char for one code point; string-set! replaces one code point, translating the code-point
+index to a UTF-16 offset internally. substring and string-append return gnu.lists.IString, an
+immutable subrange over a Java string; both kinds implement CharSequence. A java.lang.String passed
+to string-ref is indexed by code point too, so Java's own UTF-16 indexing does not leak into Scheme.
+For cursor-based traversal use (kawa string-cursors).
+
+Internally the storage is a Java char[] (UTF-16 code units), and gnu.lists.Strings translates
+between code-point indices and UTF-16 offsets. This distinction is visible across the Java boundary:
+FString.length(), the CharSequence method, counts UTF-16 units, while Scheme's string-length counts
+code points. For example (string-length "a\x1F600;") is 2, but a Java caller that calls .length() on
+that string sees 3. Use Strings:sizeInCodePoints and Strings:indexByCodePoints when a Java layer
+must agree with Scheme.
+
+Group      Procedures
+----------+-----------------------------------------
+construct  make-string, string, string-append, string-copy, string->list, list->string, string->vector, vector->string
+select     string-length, string-ref, substring, string-copy!, string-set!, string-fill!
+compare    string=?, string<?, string>?, string<=?, string>=?, string-ci=?, string-ci<?, string-ci>?
+search     string-contains, string-index, string-rindex, string-prefix?, string-suffix?
+convert    string->symbol, symbol->string, string->number, number->string, string-upcase, string-downcase, string-foldcase, string-titlecase
+
+Two constructors are easy to confuse. (string c ...) takes character arguments and builds a string
+from them; passing a java.lang.String where a character is expected is a type error. (string-append
+s ...) takes strings and returns an IString. The compiled-module test uses string-append for this
+reason.
+
+SRFI-13's naming is a trap: string-trim removes only the left end; use string-trim-both for both
+ends and string-trim-right for the right end only. The test suite checks all three separately
+(tests/libs.scm).
+
+9.6 String literals and escapes
+
+Double-quoted strings support the R7RS escapes (\a \b \t \n \r \" \\ \|), line continuation (\
+followed by whitespace and a newline), and \x<hex>;. A newline inside a string is a literal newline.
+Kawa's extended string literals and templates are not part of this trimmed tree's library; the
+reader still accepts the standard double-quoted form.
+
+9.7 Regular expressions
+
+#/regex/ reads a Java Pattern. The (kawa regex) module provides regex-match, regex-search,
+regex-replace, regex-split, and match objects with groups. The older SLIB pregexp library is in
+gnu/kawa/slib/pregexp.scm and uses portable Scheme regular expressions, not Java's.
+
+10. Lists, vectors, arrays, streams, hash tables
+------------------------------------------------
+
+10.1 Pairs and lists
+
+A pair is a mutable gnu.lists.Pair with car and cdr fields. The empty list is the singleton
+LList.Empty, printed as (). A proper list is a chain ending in that singleton; an improper list ends
+in anything else. list? walks the chain and detects cycles through a tortoise/hare check, so it
+terminates on circular lists.
+
+Group      Procedures
+----------+-----------------------------------------
+construct  cons, list, make-list, append, reverse, list-copy, circular-list
+access     car, cdr, caar ... cddddr, list-ref, list-tail, length
+test       pair?, null?, list?, memq, memv, member
+mutate     set-car!, set-cdr!, list-set!
+SRFI-1     filter, remove, partition, fold, fold-right, find, any, every, delete, delete-duplicates, take, drop, take-while, drop-while
+
+append copies all but its last argument; the last may be any object, which makes (append '(1) 2) an
+improper list. This is the standard behaviour, not a bug. Mutation of a literal list is undefined;
+the reader may share structure.
+
+10.2 Vectors
+
+#(a b c) is a general vector, a gnu.lists.FVector (or a generated primitive vector when the literal
+is homogeneous and the compiler can specialize it). Vectors are fixed-length and mutable.
+
+Group        Procedures
+------------+-----------------------------------------
+construct    vector, make-vector, vector-copy, vector-append
+access       vector-length, vector-ref, vector-set!, vector->list, list->vector
+iterate      vector-map, vector-for-each
+fill / copy  vector-fill!, vector-copy!
+
+10.3 Uniform vectors and bytevectors
+
+Uniform vectors are primitive arrays with a Scheme wrapper: #u8(...), #u16, #u32, #u64, #s8 ...
+#s64, #f32, #f64. The classes (U8Vector, F64Vector, ...) are generated from
+gnu/lists/PrimVector.template at build time; edit the template, never the generated file.
+
+bytevector and make-bytevector create U8Vectors. Accessors are bytevector-u8-ref,
+bytevector-u8-set!, bytevector-length, bytevector-copy, bytevector-copy! and bytevector-append.
+bytevector->string, string->bytevector and (UniformVector:array v) are not bound in this tree. A
+uniform vector does wrap a primitive Java array, but the backing array is not exposed through a
+Scheme procedure here; pass the uniform vector where the Java API accepts a compatible array, or
+build a real array with (byte[] length: n).
+
+10.4 Multi-dimensional arrays
+
+Kawa arrays are not vectors of vectors. They have a shape: a sequence of lower/upper index pairs,
+one per dimension.
+
+(define a (make-array (shape 0 2 0 3) 0))
+(array-set! a 1 2 'x)
+(array-ref a 1 2)       => x
+(array-rank a)          => 2
+(array-shape a)         => (0 2 0 3)
+
+make-array fills a shape; array-ref and array-set! take one index per dimension; array-rank,
+array-shape, array-size, array-copy!, array-fill!, array-transform, array->vector and share-array
+are available. array->list, list->array, array-copy and the spelling shared-array are not bound in
+this tree; the sharing procedure is share-array. An array literal for rank 2 is #2a((a b) (c d));
+the spelling #2#(...) is read as a datum label back-reference, not as an array.
+
+10.5 Ranges and streams
+
+in-range is not bound in this tree. Streams are the SLIB lazy lists from gnu/kawa/slib/Streams*.scm,
+imported as (import (gnu kawa slib Streams)): stream-cons, stream-car, stream-cdr, stream-null?,
+stream-map, stream-filter, stream->list, list->stream, stream-take, stream-drop. They are
+SLIB-compatible, not R7RS delay/force promises.
+
+10.6 Hash tables
+
+There are three layers, all backed by gnu.kawa.util.GeneralHashTable:
+
+- (kawa hashtable): hashtable takes an equivalence procedure and a hash procedure;
+  hashtable-check-mutable asserts mutability. This is the low-level, customizable table.
+- (rnrs hashtables): make-eq-hashtable, make-eqv-hashtable, make-hashtable with a hash and
+  equivalence procedure; hashtable-ref, hashtable-set!, hashtable-delete!, hashtable-contains?,
+  hashtable-size, hashtable-keys, hashtable-entries, hashtable-copy, hashtable-clear!.
+- (srfi 69): make-hash-table, hash-table-ref, hash-table-set!, hash-table-delete!,
+  hash-table-exists?, hash-table-size, hash-table-keys, hash-table-values, hash-table-walk,
+  hash-table->alist, alist->hash-table.
+
+Do not key a Java HashMap with Complex, RatNum, or Quaternion. Those classes compare by numeric
+value but do not define a matching hashCode; equal numbers can land in different buckets. Use a
+Scheme hashtable with an explicit hash procedure instead.
+
+11. Eval, environments, parameters
+----------------------------------
+
+11.1 Environments
+
+An environment maps symbols to locations. The default environment is the top-level namespace;
+(interaction-environment) returns it. (scheme-report-environment 5) and (null-environment 5) are
+R5RS compatibility constructors. The null environment keeps the special-form syntax but has no
+procedure bindings: (eval '(if #t 1 2) (null-environment 5)) returns 1, while a lookup such as car
+is unbound. This is intended. (environment '(scheme base) ...) builds an R7RS environment from
+import sets.
+
+(eval expr env) compiles and runs expr in env. The compiler is the same one used for files; the
+result is the value of the last expression. Definitions made by eval are visible in the environment,
+not in the calling lexical scope.
+
+11.2 Locations
+
+A location is a settable box and also a procedure. (location var) returns the location of a settable
+variable; there is no location? predicate in this tree, so use (procedure? loc) as the available
+test. Read it by calling it, (loc), and write it with (set! (loc) value).
+make-location, get and loc-set! are not bound in this tree. (environment-bound? env sym) exposes the
+binding table; environment-lookup is not bound.
+
+11.3 Parameter objects
+
+(define p (make-parameter 10 (lambda (x) (if (number? x) x (error "bad")))))
+(p)             => 10
+(parameterize ((p 20)) (p))  => 20
+(p)             => 10
+
+make-parameter takes an initial value and an optional converter. parameterize binds dynamically per
+thread and restores on exit or continuation escape. The converter runs on both initialization and
+assignment. Parameters are procedures, not special variables; parameter? tests.
+
+12. Input, output, files, paths
+-------------------------------
+
+12.1 Ports
+
+An input port is a gnu.kawa.io.InPort (a java.io.Reader); an output port is an OutPort (an
+Appendable and a java.io.Writer). Binary ports are BinaryInPort and BinaryOutPort. All ports are
+closeable and flushable.
+
+Group        Procedures
+------------+-----------------------------------------
+current      current-input-port, current-output-port, current-error-port
+open         open-input-file, open-output-file, open-binary-input-file, open-binary-output-file, open-input-string, open-output-string, open-input-bytevector, open-output-bytevector
+close        close-port, close-input-port, close-output-port, call-with-port, with-input-from-file, with-output-to-file
+read         read, read-char, peek-char, read-line, read-string, read-bytevector, char-ready?, eof-object?
+write        write, display, write-char, write-string, newline, flush-output-port
+string port  get-output-string, get-output-bytevector
+
+read reads one datum; at end of input it returns #!eof. read-line strips the line terminator and
+returns a string without it. display is human-readable, write is machine-readable (strings are
+quoted, characters use #\), write-shared and write-simple control datum labels.
+
+12.2 Paths
+
+A path is a gnu.kawa.io.Path: a FilePath for local files, a URIPath/URLPath for URLs, and a jar URL
+for entries inside a jar. A path is not a string; it carries scheme, authority, directory, file, and
+query components.
+
+(path "data.txt")            ; a FilePath relative to (current-path)
+(path "https://example.org/") ; a URIPath
+(path-file p)                 ; the path component, a string or #f
+(path-directory p)
+(path-host p)
+(file-exists? p)              ; FilePath only
+
+(current-path) is the base for relative paths; it is a thread-local inherited from user.dir. The
+static initial value is "." when the JVM does not define user.dir; this was fixed in the trim
+because the old code threw NullPointerException while loading Path. path->string and path-exists?
+are not bound in this tree (the definitions are commented out in kawa/lib/files.scm); use (format #f
+"~a" p) and file-exists?. ~ is not expanded: Kawa treats it as an ordinary character. Use (path
+(string-append (get-environment-variable "HOME") "/x")) or FilePath:valueOf with an absolute name.
+
+12.3 Whole files and directories
+
+kawa/lib/files.scm provides path?, filepath?, URI?, absolute-path?, path-file, path-directory,
+path-parent, path-extension, path-scheme, path-authority, path-host, path-query, path-fragment,
+path-data, path-bytes, file-exists?, file-directory?, file-readable?, file-writable?, delete-file
+and rename-file; import it as (import (kawa lib files)). They operate on paths or strings.
+
+read-file, read-text-file, write-file, write-text-file, directory-files, mkdir, file-length and
+file-mtime are not bound in this tree. Read and write whole files through the ports
+(open-input-file, open-output-file) or through path-data / path-bytes.
+
+12.4 Formatting and pretty-printing
+
+format implements Common Lisp-style directives: ~a (display), ~s (write), ~d, ~x, ~o, ~b, ~f, ~e,
+~g, ~%, ~&, ~t, ~?, ~*, ~^, ~[ ... ~], ~{ ... ~}. format returns a string when the destination is
+#f, otherwise writes to the port.
+
+There is no pretty-print or pp binding in this tree. PrettyWriter is the internal line-breaking
+writer; the (kawa pprint) library exposes pprint-indent, pprint-newline, pprint-start-logical-block
+and pprint-end-logical-block for code that wants to drive it, but it does not provide a one-call
+value printer. The parameters *print-right-margin* and *print-miser-width* are hints to
+PrettyWriter; a non-numeric value falls back to 80 and -1 instead of aborting the print. write uses
+DisplayFormat; #<i>...> objects are unreadable by design.
+
+13. Types, classes, records
+---------------------------
+
+13.1 Type specifiers
+
+The syntax ::type attaches a type to a binding, parameter, field, or result. The type expression is
+evaluated at compile time and must name a Java class, a primitive type, or a Kawa type object.
+Standard names include ::int, ::long, ::float, ::double, ::boolean, ::char, ::string, ::symbol,
+::list, ::vector, ::procedure, ::input-port, ::output-port, ::path, and ::<java.lang.Object>.
+
+(define (vector-even? (vec ::vector)) ::boolean
+  (not (odd? (vector-length vec))))
+
+Parameterized types use angle brackets: ::<java.util.List<java.lang.String>>. A type is a
+first-class value ((type? x), (as type x), (instance? x type)), but the compiler only accepts simple
+type expressions in most declarations.
+
+13.2 Defining classes
+
+define-simple-class creates a Java class with fields and methods; it is the usual way to make a
+Java-facing object in Scheme.
+
+(define-simple-class Point (java.lang.Object)
+  (x ::int init: 0)
+  (y ::int init: 0)
+  ((*init* (x0 ::int) (y0 ::int))
+   (set! x x0) (set! y y0))
+  ((distance) ::double
+   (java.lang.Math:sqrt (+ (* x x) (* y y)))))
+
+- A field is a flat declaration (name ::type option ...). init: gives an instance initial value,
+  init-value: a constant, init-form: an expression. allocation: 'static makes the field static;
+  static: is not recognised. access: takes 'private, 'protected, 'public or a list such as '(enum
+  final).
+- A method is written ((name arg ::type ...) ::type body) or, for no arguments, ((name) ::type
+  body); an empty argument list is not written (). *init* is the constructor. allocation: 'static
+  makes a method static; #!rest and #!optional work, separately and mixed, in define-simple-class,
+  object and define-class methods and in a define-simple-class constructor. An optional method
+  gets one forwarding method per supported arity; each forwarding method supplies the defaults
+  and calls the next arity. Three limits remain: a default value may not refer to a field of the
+  class; #!optional is not supported in a constructor of a class that also captures an enclosing
+  lexical variable; and an optional specifier may not name an explicit supplied parameter (the
+  third element of (name default supplied), ERRATA 2.7). A #!key method is still generated without the callable slot the
+  call site expects, so the module fails with "no known slot" and a findInstance error; write
+  explicit arities instead of #!key.
+- class-name: overrides the generated class name; access: also applies to the class. allocate: is
+  not a keyword in this tree.
+- define-class is the older, more dynamic object system; it still works ((make ClassName)
+  instantiates it) but is not the usual path for Java interop.
+
+13.3 Records
+
+define-record-type creates a disjoint record type with a constructor, predicate, and field
+accessors/mutators, in the R7RS style. kawa/lib/DefineRecordType.scm also provides the older
+define-record-type syntax used by SLIB. Records are not lists and are not vectors; record? and
+record-type-descriptor identify them.
+
+13.4 Anonymous classes and object literals
+
+(object (java.lang.Runnable)
+  ((run) (display "hi")))
+
+(object (java.lang.Object)
+  (label 10)
+  ((toString) ::java.lang.String
+   (number->string label)))
+
+object allocates an instance of an anonymous class implementing the named interfaces or extending
+the named class. Each method is written ((name args ...) body ...); an empty argument list is
+((name) ...), not ((name () ...)). Fields may be declared before the methods and are visible in
+their bodies. Method bodies are ordinary Scheme. (this) returns the current instance inside a
+method; it is a macro, not a variable. An *init* method on an object literal may take an empty
+argument list; a parameterized *init* is not supported there (ERRATA 2.5), though a
+define-simple-class constructor may take parameters.
+
+13.5 Enumeration types
+
+define-enum (from kawa/lib/enums.scm) creates a Java-compatible enum class and constants. It is a
+Kawa extension, not R7RS.
+
+14. Java interoperability
+-------------------------
+
+Kawa's Java bridge has two levels: the colon shorthand for the common cases, and the explicit (kawa
+reflect) procedures for everything else. The compiler resolves members at compile time when the
+static type is known, and falls back to reflection at run time otherwise.
+
+14.1 Constructors, methods, fields
+
+Task                Shorthand                      Explicit procedure
+-------------------+-------------------------------+-----------------------------------------
+construct           (java.util.ArrayList)          (make java.util.ArrayList)
+static method       (java.lang.Math:abs -3)        (invoke-static java.lang.Math 'abs -3)
+instance method     (obj:toString)                 (invoke obj 'toString)
+super method        n/a                            (invoke-special Class obj 'name args)
+static field        java.lang.Integer:MAX_VALUE    (static-field java.lang.Integer 'MAX_VALUE)
+instance field      obj:field                      (field obj 'field)
+set static field    (set! Class:field v)           (set-static-field! Class 'field v)
+set instance field  (set! obj:field v)             (set-field! obj 'field v)
+type test           n/a                            (instance? x Type)
+cast                (Type:@ x)                     (as Type x)
+Java array          (Type[] length: n)             (primitive-array-new Type)
+array access        (arr i)                        ((primitive-array-get Type) arr i)
+
+Method names may be overloaded. The compiler chooses by static argument types where possible;
+otherwise invoke searches public methods by name and arity at run time and reports an ambiguity
+rather than silently picking one. invoke-static never considers instance methods; invoke-special
+calls a superclass implementation explicitly.
+
+The explicit procedures in the right-hand column that take a field or method name are available
+from the default environment, except set-field! and set-static-field!. Those two are exported by
+`(kawa reflect)`; add `(import (kawa reflect))` before using them, otherwise the reference is
+unbound. The colon shorthand and set! work without the import.
+
+14.2 Java arrays
+
+(define xs (int[] length: 10))  ; new int[10]
+((primitive-array-set int) xs 0 42)
+((primitive-array-get int) xs 0)      => 42
+((primitive-array-length int) xs)     => 10
+
+The form (int[] 10) is an array initializer with one element, 10, not a size request. Use
+length: n, or ((primitive-array-new int) n), when the size is a run-time expression. The
+primitive-array-set/get/length names are macros over an element type; they do not take the array
+as their first argument.
+
+Scheme vectors and Java arrays are different types. A uniform vector (#u8) wraps a Java byte[]; a
+general vector is not an Object[]. Use (->Type[] v) or (primitive-array-new ...) when a Java API
+demands an array.
+
+14.3 Java exceptions and null
+
+#!null is Java null. Scheme's #f is not null; passing #f to a Java method that expects an object
+sends a Boolean. Java exceptions propagate as Scheme conditions; try-catch catches them by class. To
+throw a Java exception, construct it and call (primitive-throw ex) or (throw ex) where the exception
+is a condition object.
+
+14.4 Calling Scheme from Java
+
+There are three practical routes:
+
+1. Compile with kawa -C. Each module becomes a class; exported definitions become public fields,
+   procedures become methods. Call them from Java like ordinary static or instance members. A typed
+   definition gives a real Java field type; an untyped one is a gnu.mapping.Location holding the
+   value, so read ((Location) field).get() or use the generated accessor.
+2. javax.script. The build enables javax.script, so a JDK ScriptEngineManager can find Kawa by name
+   and evaluate Scheme strings. This is a string boundary: errors arrive as script exceptions, and
+   Scheme objects cross as Object.
+3. Embed the compiler through gnu.expr.Language and Compilation. This is the lowest-level route and
+   the least stable API; read INTERNAL-MANUAL.html chapters 3-4 before using it.
+
+Java's Class.forName sees only classes that were compiled and put on the classpath. A Scheme module
+loaded from source at run time is not a Java class until it is compiled; plan the classpath
+accordingly.
+
+15. Modules and libraries
+-------------------------
+
+15.1 A file is a module
+
+Top-level definitions of a source file form an implicit module named after the file, unless
+module-name says otherwise. By default all non-private top-level definitions are exported. An
+(export ...) or (module-export ...) form restricts the exports to the listed names; define-private
+always hides a definition.
+
+(module-name my.utils)          ; class name my.utils
+(export square cube)            ; only these are visible
+(define (square x) (* x x))
+(define (cube x) (* x x x))
+(define-private (helper x) x)
+
+The generated class name is the module name, with a package prefix from -P if the name has no dot.
+-T overrides it. A module may extend or implement Java types with module-extends and
+module-implements; the compiler does not verify that all abstract methods are provided, so a missing
+method becomes a JVM verifier error at class load time.
+
+15.2 R7RS libraries
+
+(define-library (my tools)
+  (export twice)
+  (import (scheme base))
+  (begin
+    (define (twice x) (+ x x))))
+
+define-library may contain export, import, begin, include, include-ci, include-library-declarations,
+and cond-expand. A file may contain several libraries plus an implicit file-level module, but the
+recommended layout is one library per file named after the library path.
+
+15.3 Import sets
+
+Form                                      Meaning
+-----------------------------------------+-----------------------------------------
+(import (foo bar))                        import everything exported by library (foo bar)
+(import (only (foo) a b))                 only the named bindings
+(import (except (foo) a))                 everything except the named bindings
+(import (prefix (foo) p))                 add the literal symbol prefix p; a colon form p: is rejected as a bad prefix specifier
+(import (rename (foo) (a b)))             rename imported bindings
+(import (class java.util Map (HashMap HMap)))  alias Java classes
+(require 'srfi-95)                        old feature/module form
+(provide 'my-feature)                     make a cond-expand feature true
+
+require accepts a class name, a source path, or a quoted feature. import is the R7RS form and
+supports the set operations above. Both resolve at compile time: imported bindings are fields or
+locations, not a run-time lookup table.
+
+15.4 Searching for modules
+
+The classpath is searched first for a compiled module class. If a source file is needed,
+kawa.import.path controls the search: colon-separated elements, * replaced by the implicit source
+name, and <lib parts> selectors for a subtree. The default is ".", relative to the current root (the
+directory derived by stripping the module name from the current file's path).
+
+-Dkawa.import.path=".:<foo fo>/opt/fo-libs/*.scm:/usr/local/kawa"
+
+15.5 Built-in libraries
+
+R7RS: (scheme base), (scheme case-lambda), (scheme char), (scheme complex), (scheme cxr), (scheme
+eval), (scheme file), (scheme inexact), (scheme lazy), (scheme load), (scheme process-context),
+(scheme read), (scheme repl), (scheme time), (scheme write), (scheme r5rs).
+
+R6RS: (rnrs arithmetic bitwise), (rnrs hashtables), (rnrs lists), (rnrs programs), (rnrs sorting),
+(rnrs unicode).
+
+Kawa: (kawa base), (kawa expressions), (kawa hashtable), (kawa regex), (kawa quaternions), (kawa
+rotations), (kawa string-cursors), (kawa reflect), (kawa pprint), (kawa null-5).
+
+15.6 Static and instance modules
+
+A static module has only static public fields and no public constructor. An instance module has a
+public default constructor and at least one instance field. Static modules are the default and are
+more efficient; instance modules allow multiple independent instances, but only one can be
+registered in an environment.
+
+(module-static #t), #f, or 'init-run selects the shape. 'init-run runs the module body in the class
+initializer; plain #t runs it on the first require. A module that extends a class or implements an
+interface is forced to instance mode.
+
+16. Compiling and packaging
+---------------------------
+
+16.1 Compile a file
+
+kawa -C hello.scm
+kawa -C -d classes -P org.example hello.scm
+kawa -C --main hello.scm
+
+The output is one class per module plus inner classes for closures. -d chooses the directory; -P
+prefixes the package; -T fixes the top-level class name. --main generates a public static void
+main(String[]) and changes the default export policy to export nothing.
+
+16.2 Run compiled code
+
+java -cp classes:lib/kawa.jar kawa.repl -f hello.scm
+java -cp classes:lib/kawa.jar org.example.hello
+
+A module compiled with --main is directly runnable. A module without --main is loaded with require
+or load, or invoked through kawa.repl -f.
+
+16.3 Make a jar
+
+The build's jar target packs gnu/**/*.class and kawa/**/*.class plus META-INF/services into
+lib/kawa.jar with jar-manifest. It also copies org/objectweb/asm/** from the five lib/asm-*.jar
+files into the same jar, so the one jar is self-contained: no extra jar is needed on the class path
+to compile or to load a written class. To add your own compiled classes, either append them to that
+jar or put them earlier on the classpath. There is no compile-file-generated zip in this tree; the
+old --debug-dump-zip option is only for debugging interactive compilation.
+
+The jar target does not rebuild Scheme sources from .scm unless classes runs first; this is why jar
+depends on classes. Running ant jar alone on a stale tree will pack stale classes.
+
+16.4 What is not available
+
+- Applets and servlets: the supporting packages are removed. -w and --servlet now print a one-line
+  "not available" message and exit non-zero; they are no longer listed by --help. --applet is still
+  parsed because it only sets a compiler flag.
+- Native executables: there was never a supported path in this tree.
+- Android and JavaFX packaging: removed.
+- The upstream test suite: not part of this tree. A small Scheme suite under tests/ runs with ant
+  test (21.3).
+
+17. Robustness contracts and limits
+-----------------------------------
+
+17.1 What this tree guarantees
+
+Area                   Guarantee
+----------------------+-----------------------------------------
+startup                if user.dir is undefined, the initial path is "."; Path loads instead of failing in a static initializer
+missing home           no ~/.kawarc.scm is loaded; home-directory is #f; the REPL still starts
+missing OS properties  (features) simply has no OS/arch entries; cond-expand still works
+printing parameters    a non-numeric *print-right-margin* or *print-miser-width* falls back to 80 / -1, never aborts printing
+namespace printing     an empty prefix prints as no prefix; no stray space
+build order            ant jar compiles classes first and creates lib/; it does not pack an empty jar
+removed features       they fail with a named error where a guard exists (unknown module, bad option); the dead GUI paths are exceptions, documented in 17.2
+
+17.2 Deliberate limits
+
+- Interrupts. Promise.getValue and QueueReader.read catch InterruptedException and wait again. A
+  thread blocked there cannot be cancelled by interrupt; use a timeout at the call site. Fixing it
+  requires deciding whether the operation is cancellable, which is an API change.
+- Numeric hash keys. Complex, RatNum, and Quaternion have value equality but no consistent hashCode;
+  do not use them as Java HashMap keys. Scheme hashtables with an explicit hash procedure are fine.
+- Character encoding. Ports use the JVM default charset; there is no --encoding command-line option
+  in this tree. Set the encoding on a port when opening it, or set file.encoding before the JVM
+  starts. Source files may declare an encoding in the first two lines.
+- Stack. Deep non-tail recursion consumes JVM stack. Use --full-tailcalls for proper tail recursion,
+  or rewrite as a loop.
+- Line editing. JLine was removed; the console gets no history or arrow-key editing from Kawa. The
+  terminal may provide its own.
+- Repair. There is no automatic recovery from a half-written .class or .jar; run ant clean, then
+  ant.
+- Source size. string-length, string-ref and Scheme string indexing count Unicode code points, not
+  UTF-16 code units. Only a Java String method called directly (for example .length) counts code
+  units; convert an index with Character.offsetByCodePoints or stay inside the Scheme procedures.
+
+17.3 Memory and resource rules
+
+A port is closed by call-with-port, with-input-from-file, or an explicit close-port. The current
+ports are not closed by the REPL. Compilation holds the whole module's expressions until class
+generation; a very large file uses memory proportional to its IR, not to its text.
+
+18. Troubleshooting
+-------------------
+
+Symptom                                   Likely cause                              What to do
+-----------------------------------------+------------------------------------------+-----------------------------------------
+BUILD FAILED ... Compile failed           javac error in one Java file              read the first error, not the last; fix the file or exclude it in java-classes
+cannot find symbol for a Kawa class       the class was removed but an import remains  remove the import or restore the class; do not add a stub package
+package ... does not exist                third-party dependency (JLine, lsp4j, JavaFX, servlet)  delete the dependent class or add the jar; this tree deliberately has none
+cannot convert literal ... to Type ...    typed let/define with a #!null or mixed branch  split the branch so the binding has one type
+exported but never defined                dangling export after a deletion          remove the name from the export list
+unknown variable at --warn-as-error       missing require/import or a deleted module  add the import or delete the reference
+java.lang.NoClassDefFoundError at run time  compiled against a class that is not on the run classpath  put lib/kawa.jar and your classes on -cp
+cannot read manual                        no viewer in this tree                    expected; use USER-MANUAL.html
+kawa: -w is not available                 GUI console removed                       expected; use -s or the plain terminal REPL
+kawa: --servlet is not available          servlet support removed                   expected; server-side support is not part of this tree
+REPL prints #!void                        expression has no useful value            normal; #!void is the unspecified value
+numbers print as 1/2                      exact rational                            use exact->inexact if a decimal is wanted
+a string index disagrees with java.lang.String.length()  Scheme indexes count code points; Java counts UTF-16 units (an emoji is two units)  convert with Character.offsetByCodePoints, or stay inside string-ref/string-length or string cursors
+
+18.1 Debugging aids
+
+- --debug-print-expr prints the Expression tree after parsing; --debug-print-final-expr after
+  optimization.
+- --debug-error-prints-stack-trace and --debug-warning-prints-stack-trace add Java traces to
+  diagnostics.
+- --enable-anf inserts administrative normal form and --debug-print-anf prints it.
+- (require 'syntax-utils) gives expand, which shows macro expansion as Scheme data.
+- (trace proc) wraps a procedure and prints calls/results; kawa/lib/trace.scm implements it.
+
+19. Documents and provenance
+----------------------------
+
+The tree keeps current documents and historical papers separate. A file ending in .old is a
+snapshot, not an instruction.
+
+File                                      Status                    Use
+-----------------------------------------+--------------------------+-----------------------------------------
+README.md                                 current                   orientation and build commands
+CHANGELOG                                 current                   deletions, patches, build changes, audit record
+BYTECODE                                  current                   plain-text paper on the class-file format, verification frames, the writer and the reader; not HTML, not read by the build
+tests/README.md                           current                   layout, targets, coverage and limits of the Scheme test suite
+USER-MANUAL.html                          current                   this file
+INTERNAL-MANUAL.html                      current                   source-level architecture, package map, bug register
+TODO.old, NEWS.old, ANNOUNCE.old, INSTALL.old  frozen                    provenance only; the valid open items are restated in INTERNAL-MANUAL.html chapter 19
+USER-MANUAL.old, INTERNAL-MANUAL.old      frozen                    plain-text manuals from the first two passes; superseded by the .html files
+ChangeLog.old, ChangeLog.old.invoke       frozen                    per-directory history from upstream
+AUTHORS, COPYING                          current legal/provenance  attribution and license; do not delete
+
+Upstream Kawa is documented at https://www.gnu.org/software/kawa/. This tree is derived from Kawa
+3.1.1 and trimmed to the Scheme implementation. The GNU Kawa reference manual remains the best
+source for features that this tree kept; where it describes XML, XQuery, servlets, Android, JavaFX,
+or Swing, those chapters do not apply here.
+
+19.1 License
+
+Kawa is free software. See COPYING for the exact terms. This manual is part of the same distribution
+and is covered by the same license; the XHTML and CSS are trivial and may be reused with the
+document.
+
+20. Coverage map against the GNU Kawa manual
+--------------------------------------------
+
+The GNU Kawa reference manual is organized as a top-level table of contents at pt01.html; the
+chapters below that node carry the actual text. That manual describes the full distribution,
+including subsystems this tree removed, so it cannot be used verbatim. This chapter maps its
+Scheme-relevant parts to the chapters here and records the places where this tree differs.
+
+GNU manual part                           Where this manual covers it  Difference
+-----------------------------------------+-----------------------------+-----------------------------------------
+Running Kawa / command line               3, 16                        GUI, applet, servlet and DomTerm options are gone or dead; see 3.2 and 17.2.
+Lexical syntax                            4.1–4.4                      Same token rules; reader extensions are described as they exist in this tree.
+Datum syntax, hash-prefixed forms, colon notation  4.5–4.10                     Datum labels, bytevectors and keyword syntax are covered; XML datum syntax is gone.
+Bodies, definitions, macros               5, 8.2                       Internal-definition ordering is the tree's rule, not a restatement of R7RS.
+Control features                          6                            Tail calls, dynamic binding and exceptions as implemented here.
+Symbols, namespaces, keywords             7                            Compound symbols and colon notation reflect the actual reader.
+Numbers                                   9                            Exactness, radix and the numeric tower; known hash defect in 17.2.
+Lists, vectors, arrays, strings           10                           Sequence protocol and views; no XML node sequences.
+Types, objects, classes, records          13                           Java-facing classes and Scheme records; XML/JavaFX types removed.
+Modules, importing, module classes        15, 16                       Library classes and name mangling as generated by this build.
+Java interoperability                     14                           Reflection, overload selection, null and conversion rules.
+Compiling and packaging                   16                           Only this tree's Ant targets and jar layout.
+
+20.1 Forms with thin or absent upstream treatment
+
+The following are part of this tree's surface but are not described in the pt01 index we consulted,
+or are described only in passing. They are documented here because a user will meet them in the
+library and in generated module code:
+
+- define-early-constant, define-variable, define-autoload — definition variants implemented in
+  kawa/lib/prim_imports.scm and kawa/standard/define.java.
+- module-static, module-extends, module-implements, module-compile-options — module shape controls;
+  changing them changes binary compatibility (15.6).
+- define-enum, define-unit — library-level definition forms; see the module index for their
+  exporting modules.
+- fluid-let, object, this — dynamic binding and anonymous-class forms; their interaction with Java
+  classes is in 13.4 and 14.4.
+- define-simple-class and define-class — covered here as generated-class forms, not as a full
+  object-system tutorial.
+
+The GNU manual is a table of contents, not a self-contained specification: each node points at a
+chapter. This manual is intentionally self-contained and describes the trimmed tree; when the two
+disagree, the source in this tree wins.
+
+21. Building and testing with the ASM jars
+------------------------------------------
+
+The class-file layer is no longer hand-written: the tree writes .class files through ASM 9.6 and
+reads them through ASM's ClassReader. This chapter describes what that means for a builder: what is
+in lib/, what the build does with it, how to run the tests, and what the output means.
+
+21.1 The five jars
+
+File                      What it provides
+-------------------------+-----------------------------------------
+lib/asm-9.6.jar           ClassReader, ClassWriter, ClassVisitor, MethodVisitor, the Opcodes table, and the core attribute classes
+lib/asm-tree-9.6.jar      the tree API; shipped for completeness, not used by the build
+lib/asm-commons-9.6.jar   ClassRemapper and the remapping helpers used by the class-file reader
+lib/asm-analysis-9.6.jar  data-flow analysis; shipped, not used
+lib/asm-util-9.6.jar      the CheckClassAdapter and textifiers; useful when inspecting a suspicious class
+
+They are unmodified upstream artifacts (org.ow2.asm, version 9.6) kept in the tree so that a
+checkout builds without network access. They are not build output; ant clean does not remove them,
+and .gitignore carries explicit exceptions so a fresh clone keeps them. ASM is BSD-3-Clause;
+lib/ASM-LICENSE.txt reproduces the notice the license requires when the jars are redistributed, and
+each jar also declares it in its MANIFEST.MF.
+
+21.2 What the build does with them
+
+- Compiling. build.xml defines asm.lib, asm.version and the five jar paths, and puts them on the
+  compile classpath. gnu/bytecode cannot compile without them.
+- Forking. The compiler and every test run in a forked kawa.repl, which does not inherit Ant's class
+  loader, so the build defines kawa.run.classpath = build classes + the five jars. Forgetting it
+  produces NoClassDefFoundError: org/objectweb/asm/ClassWriter in the fork, not at compile time.
+- Packaging. The jar target shadows org/objectweb/asm/** from the five jars into lib/kawa.jar. A
+  single jar therefore still runs kawa.repl and can still compile; nothing has to be added to the
+  class path by hand.
+
+The version is a property, not a hard-coded string: asm.version=9.6 in build.properties and
+build.xml. A different ASM release can be dropped into lib/ and selected by changing that property,
+provided the five artifacts stay in step.
+
+21.3 The test suite
+
+ant test compiles the tree and runs every Scheme test file in a fork. The groups exist so a failure
+can be narrowed without re-running everything:
+
+Target        Runs                     Checks  What it proves
+-------------+-------------------------+--------+-----------------------------------------
+test-smoke    a one-line -e program    1       the launcher, the reader, the evaluator, and exit status
+test-core     tests/core.scm           83      core Scheme semantics: numbers, strings, lists, vectors, control, records, parameters, ports, promises, continuations, eval, locations
+test-objects  tests/objects.scm        57      class emission from Scheme: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments, try-finally, arrays, anonymous classes, enums
+test-libs     tests/libs.scm           90      kawa/lib and the SRFI surfaces: lists, strings, vectors, bytevectors, SRFI 1/13/69, regex, ports, format
+test-manual   tests/manual.scm         78      the forms this manual documents, used as executable examples
+test-syntax   tests/syntax.scm         89      lexical syntax and datum forms, macros, argument lists, import sets and libraries
+test-data     tests/data.scm           106     numbers, bitwise operations, characters, strings, lists, vectors, uniform vectors, arrays, streams, (rnrs hashtables)
+test-java     tests/java.scm           47      Java interop: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null
+test-reader   tests/reader.scm         40      ClassFileInput's naming policy, platform names, shape collisions, raw parsing and malformed input; it checks names and visible behaviour, not object identity (22.4)
+test-meta     tests/meta.scm           15      a meta-circular evaluator self-hosted in Scheme (mc-eval), independent of the host eval
+test-load     tests/project/run.scm    12      a five-file project loaded with (load ...) and run
+test-compile  tests/compile/Hello.scm  5       compiling a program to a class file, then loading and running the class
+
+Total: 623 checks across the groups shown above (including test-smoke); test-cli (3.5) adds a
+further 19, for a full-suite total of 642. The numbers are not a promise for future edits; they are
+the clean-run counts of 2026-12-01 and should be updated when a group grows.
+
+Each test file ends with (finish!), which raises a Scheme error if any check failed. In batch mode
+an uncaught error makes kawa.repl exit non-zero, so the Ant task's failonerror turns it into a build
+failure. A successful run therefore ends with a line per file and a count, for example:
+
+[kawa-test] ok   project-range
+[kawa-test] ok   project-queue-fifo
+[kawa-test] ---- 12 checks, 0 failures
+[kawa-test] ALL CHECKS PASSED
+
+The harness prints one line per check, so a failure names the check and both values; the last line
+of a failing file says N checks, M failures and the build stops there.
+
+21.4 The warnings
+
+Every test file prints a run of lines like
+
+warning - no declaration seen for check
+
+They are compile-time warnings, not failures. The harness is loaded at run time with (load
+"tests/harness.scm"), so while the test file is being compiled the compiler cannot see the
+declarations of check, check-true and finish!; the procedures exist when the code runs. Using
+(include-relative ...) would make the compiler see them and silence the warnings, at the cost of
+changing how the harness is compiled. The runs are green with the warnings present.
+
+21.5 Running one test by hand
+
+Every group is also a plain command. From the tree root, after ant classes:
+
+bin/kawa.sh tests/core.scm
+bin/kawa.sh tests/project/run.scm
+java -cp ".:lib/asm-9.6.jar:lib/asm-commons-9.6.jar:lib/asm-tree-9.6.jar:lib/asm-analysis-9.6.jar:lib/asm-util-9.6.jar" kawa.repl tests/core.scm
+
+The java form is what the build does, spelled out: the current directory first (for the compiled
+classes), then the five jars. bin/kawa.sh already assembles that class path, so prefer it.
+
+For the compile-then-run path, the build's command is:
+
+java -cp "tmp/tests:.:lib/asm-9.6.jar:..." kawa.repl -d tmp/tests -T Hello -C tests/compile/Hello.scm
+java -cp "tmp/tests:.:lib/asm-9.6.jar:..." kawa.repl Hello
+
+The first command compiles Hello.scm into tmp/tests/Hello.class with Hello as the top-level class
+name; the second loads that class by name (there is no Hello.scm on the class path at that point, so
+kawa.repl falls through to Class.forName) and runs its module body. This is the only test that
+exercises the writer end to end.
+
+21.6 If a test or a build fails
+
+- Stale classes. The build writes classes next to the sources (build.classes=${basedir}), so a class
+  compiled by an earlier build can survive a source change and be considered up to date. Run ant
+  clean before concluding that a fix did not work.
+- NoClassDefFoundError: org/objectweb/asm/ClassWriter means a kawa.repl was started without the five
+  jars: an old lib/kawa.jar built before the ASM change, or a hand-written java -cp that lists only
+  the build classes. Rebuild the jar (ant jar) or add lib/asm-*.jar.
+- VerifyError means the frames in a written class disagree with its instructions. The message names
+  the offset; chapter 22.6 and BYTECODE section 24 explain the catalogue. A VerifyError that
+  mentions a class compiled by this tree is a writer bug, not a Scheme bug.
+- Java returned: 255 is kawa.repl exiting non-zero because a Scheme error was uncaught; the Scheme
+  diagnostic is above that line.
+
+22. Compiled classes, the reader, and the limits
+------------------------------------------------
+
+This chapter is the user-facing half of the class-file layer: what a compiled program looks like,
+how to run and inspect it, what it means when the compiler reads a class file, and what the
+implementation deliberately does not do.
+
+22.1 What kawa.repl -C produces
+
+kawa.repl -d out -T Hello -C hello.scm
+
+-C compiles the named files and exits (it does not run them). -d chooses the output directory, -T
+chooses the top-level class name. Without -T the name comes from the file name. The result is one
+.class file per module, plus one per generated define-simple-class or anonymous class. The class
+name is the module name: a module compiled as Hello produces Hello.class, and its run method is the
+module body.
+
+Run it in either of the two ways:
+
+java -cp out:. kawa.repl Hello
+bin/kawa.sh out/Hello.class
+
+The first treats the argument as a class name once no source file of that name is found; the second
+opens the class file directly. Either way the module body executes, and a top-level expression
+prints what it prints.
+
+22.2 Inspecting a compiled class
+
+javap -c -v -p Hello.class
+
+-c disassembles, -v adds the constant pool and the attributes, -p shows private members. The parts
+worth reading:
+
+- major version: 52 - the tree compiles with javac.source/target=8, so a written class is Java 8
+  bytecode. It runs on any JVM from 8 up.
+- StackMapTable - under Code, one entry per frame. javap prints the frame kind and the running sum
+  of the deltas, which is the offset. A frame where a branch lands is what keeps the class loadable.
+- LineNumberTable and LocalVariableTable - present when the compiler recorded them, and what a
+  debugger or a stack trace uses.
+- Signature - generic information; erasure already happened in the descriptors.
+
+If a class fails to load, javap is not a substitute for the verifier: it disassembles classes that
+the JVM then refuses. The error message from the load is the authority, and BYTECODE section 24
+lists what each message means.
+
+22.3 Reading a class file from a program
+
+ClassFileInput reads a .class file into a ClassType description without loading the class. The
+static entry points below implement the namespace policy. They have no caller in the ordinary
+compiler: imports go through Type.lookupType and the platform loader, and the classic constructor is
+used by the dump/ListCodeSize tools and by PrimProcedure's disassembly. tests/reader.scm is the
+policy's only caller, so the entry points are exercised but not part of the compiler's import path:
+
+Entry point                               Use
+-----------------------------------------+-----------------------------------------
+readClassType(InputStream)                read a class with the namespace policy on
+readClassType(InputStream, boolean), readClassType(byte[], boolean)  the same, with the policy on or off
+readClassTypeRaw(byte[])                  parse exactly as the file is: no renaming and no explicit registration, but a descriptor that mentions the class itself can leave an empty registry placeholder (B-24)
+
+A Java caller can use these directly; from Scheme, the usual Java interop rules of chapter 14 apply
+(an InputStream for a file, or a byte[]). When calling the byte-array overload from Scheme, give the
+local an explicit ::byte[] type. With an untyped argument the compiler is allowed to select the
+(InputStream, boolean) overload, and the class cast fails at run time; tests/reader.scm does this
+deliberately in its read-bytes helper.
+
+The distinction that matters to a user is policy on versus policy off: with the policy on the class
+is filed under a private name and the reader attempts to register it, but registration is currently
+skipped for every namespace name, so a second read produces a new object with the same name (B-23);
+with it off the description keeps the name in the file. A raw parse has no explicit registration but
+can still publish a placeholder through descriptor lookup (B-24).
+
+22.4 The runtime namespace, as a user sees it
+
+Classes read through the policy are filed as gnu.kawa.runtime.original-name. This is an internal
+detail of the reader, not a naming rule for Scheme code:
+
+- a program still imports java.util.ArrayList or foo.Bar by its real name; the namespace copy is how
+  the reader describes it, not how the program refers to it;
+- the namespace appears in diagnostics about types, and in the rare case where two different class
+  files claim the same name: the first is gnu.kawa.runtime.foo.Bar, the second
+  gnu.kawa.runtime.foo.Bar$_1;
+- two files with the same name and the same shape keep the same namespace name rather than gaining a
+  suffix, but they are not the same object: the second read parses again (B-23); two files with the
+  same name and a different shape get distinct names rather than overwriting each other.
+
+Platform classes (java.*, javax.*, jdk.*, sun.*, com.sun.*, org.w3c.*, org.xml.*, and ASM's own
+package) are never renamed: they are read under their real names, because that is the only way the
+description can be linked to the class the JVM loads.
+
+Classes the compiler generates are never renamed either. A module class keeps its module name,
+because module loading looks a class up by that name.
+
+22.5 What the writer will not do
+
+- It does not emit invokedynamic. Kawa has no bootstrap-method model, and an invokedynamic without a
+  BootstrapMethods attribute is a class that fails at link time. The translator raises
+  UnsupportedOperationException instead of writing a broken file.
+- It does not copy attributes it cannot translate. A raw attribute body may contain constant-pool
+  indices of the file it came from; ASM builds a different pool, so a verbatim copy would point at
+  unrelated entries. Zero-length markers (Deprecated, Synthetic) are written; anything else with a
+  body raises ClassFormatError naming the attribute.
+- It does not optimise. Instruction selection, branch forms and ldc widths were decided by the
+  compiler's CodeAttr; the writer reproduces them, and ASM chooses only what the format requires
+  (pool indices, branch distance, frame compression).
+- It does not recompute frames. Frames come from the compiler's own type model, which knows classes
+  generated in the same compilation. Asking ASM to compute them would guess super classes that have
+  no class file yet, and a guess that is too wide is refused by the verifier.
+
+22.6 Limits a user should know
+
+- The reading path has no caller in the ordinary compiler: ClassFileInput.readClassType is reached
+  only by tests/reader.scm. That test is black-box Scheme: it checks the returned name, relocation
+  and visible parse results, but it does not call the private shapeOf, resolve and register helpers,
+  and it does not assert object identity. Two behaviours are therefore documented rather than
+  tested: two policy reads of the same bytes return two objects with one name (B-23), and a raw
+  parse of a self-referencing class leaves an empty registry placeholder (B-24). A regression in the
+  user-facing compiler starts in the writer or the platform loader, not here.
+- A reference to a class that has not been read yet is rewritten to the unsuffixed namespace name;
+  if that class later collides and becomes $_1, the earlier reference is stale. With no collisions
+  the mapping is stable.
+- A class file older than version 50 carries no stack maps and is verified by inference; this tree
+  only writes version 52 classes, so the situation arises only when reading platform classes.
+- The writer's output is deterministic for the same model and the same ASM version; it is not
+  guaranteed byte-identical across ASM versions.
+
+The format itself, the frame rules, the replay algorithm and the verifier's error catalogue are in
+BYTECODE. The source-level map of the writer and the reader is in INTERNAL-MANUAL.html chapters 20
+and 21; the tests are in chapter 22 there and in tests/README.md.
+
+Appendix A: library module index
+--------------------------------
+
+The table lists every Scheme module compiled by build.xml and the modules present under kawa/lib and
+gnu/kawa/slib. The count is the number of names the module makes visible: an explicit (export ...)
+list where present, otherwise its public top-level definitions. Names are not repeated here;
+INTERNAL-MANUAL.html Appendix B gives the mechanical name list, and the source file is always
+authoritative.
+
+Module                            Exports  Kind
+---------------------------------+---------+---------------
+kawa.lib.DefineRecordType         5        library module
+kawa.lib.ExceptionClasses         1        library module
+kawa.lib.arrays                   23       library module
+kawa.lib.bytevectors              15       library module
+kawa.lib.case_syntax              9        library module
+kawa.lib.characters               4        library module
+kawa.lib.compile_map              13       library module
+kawa.lib.compile_misc             12       library module
+kawa.lib.enums                    6        library module
+kawa.lib.exceptions               12       library module
+kawa.lib.files                    34       library module
+kawa.lib.kawa.arglist             1        library module
+kawa.lib.kawa.base                481      library module
+kawa.lib.kawa.expressions         18       library module
+kawa.lib.kawa.hashtable           2        library module
+kawa.lib.kawa.istrings            10       library module
+kawa.lib.kawa.mstrings            10       library module
+kawa.lib.kawa.null-5              20       library module
+kawa.lib.kawa.pprint              17       library module
+kawa.lib.kawa.process-keywords    1        library module
+kawa.lib.kawa.quaternions         36       library module
+kawa.lib.kawa.reflect             20       library module
+kawa.lib.kawa.regex               7        library module
+kawa.lib.kawa.rotations           85       library module
+kawa.lib.kawa.string-cursors      14       library module
+kawa.lib.keywords                 3        library module
+kawa.lib.lists                    20       library module
+kawa.lib.misc                     38       library module
+kawa.lib.misc_syntax              6        library module
+kawa.lib.numbers                  71       library module
+kawa.lib.parameterize             2        library module
+kawa.lib.parameters               2        library module
+kawa.lib.ports                    64       library module
+kawa.lib.prim_imports             136      library module
+kawa.lib.reflection               21       library module
+kawa.lib.rnrs.arithmetic.bitwise  0        no exports
+kawa.lib.rnrs.hashtables          21       library module
+kawa.lib.rnrs.lists               20       library module
+kawa.lib.rnrs.programs            3        library module
+kawa.lib.rnrs.sorting             3        library module
+kawa.lib.rnrs.unicode             16       library module
+kawa.lib.scheme.base              8        library module
+kawa.lib.scheme.case-lambda       1        library module
+kawa.lib.scheme.char              0        no exports
+kawa.lib.scheme.complex           0        no exports
+kawa.lib.scheme.cxr               0        no exports
+kawa.lib.scheme.eval              10       library module
+kawa.lib.scheme.file              0        no exports
+kawa.lib.scheme.inexact           0        no exports
+kawa.lib.scheme.lazy              0        no exports
+kawa.lib.scheme.load              1        library module
+kawa.lib.scheme.process-context   0        no exports
+kawa.lib.scheme.r5rs              1        library module
+kawa.lib.scheme.read              1        library module
+kawa.lib.scheme.repl              1        library module
+kawa.lib.scheme.time              0        no exports
+kawa.lib.scheme.write             0        no exports
+kawa.lib.srfi.197                 9        library module
+kawa.lib.srfi.253                 17       library module
+kawa.lib.srfi.26                  4        library module
+kawa.lib.srfi.48                  3        library module
+kawa.lib.srfi.8                   1        library module
+kawa.lib.srfi.95                  16       library module
+kawa.lib.std_syntax               29       library module
+kawa.lib.strings                  47       library module
+kawa.lib.strings_ext              30       library module
+kawa.lib.strings_syntax           4        library module
+kawa.lib.syntax                   34       library module
+kawa.lib.system                   19       library module
+kawa.lib.thread                   3        library module
+kawa.lib.trace                    4        library module
+kawa.lib.uniform                  80       library module
+kawa.lib.vectors                  17       library module
+gnu.kawa.slib.Streams             0        no exports
+gnu.kawa.slib.StreamsDerived      39       library module
+gnu.kawa.slib.StreamsPrimitive    8        library module
+gnu.kawa.slib.StreamsType         6        library module
+gnu.kawa.slib.conditions          21       library module
+gnu.kawa.slib.genwrite            36       library module
+gnu.kawa.slib.pp                  1        library module
+gnu.kawa.slib.ppfile              2        library module
+gnu.kawa.slib.pregexp             6        library module
+gnu.kawa.slib.printf              25       library module
+gnu.kawa.slib.ralists             84       library module
+gnu.kawa.slib.readtable           11       library module
+gnu.kawa.slib.srfi1               149      library module
+gnu.kawa.slib.srfi13              80       library module
+gnu.kawa.slib.srfi14              77       library module
+gnu.kawa.slib.srfi2               1        library module
+gnu.kawa.slib.srfi34              4        library module
+gnu.kawa.slib.srfi37              2        library module
+gnu.kawa.slib.srfi60              29       library module
+gnu.kawa.slib.srfi69              24       library module
+gnu.kawa.slib.syntaxutils         15       library module
+gnu.kawa.slib.testing             80       library module
+
+Modules whose name starts with gnu.kawa.slib are the SLIB-compatible library and are loaded with
+(require 'srfi-N) or (import (gnu kawa slib ...)). Modules under kawa.lib.kawa are Kawa extensions;
+modules under kawa.lib.scheme and kawa.lib.rnrs are the R7RS and R6RS facades over the same
+primitives.
+
+Appendix B: syntax-to-implementation index
+------------------------------------------
+
+Where a form is implemented. Two kinds of implementation appear: a Java Syntax subclass under
+kawa/standard or kawa/lang, and a Scheme macro under kawa/lib. The public binding is often a macro
+even when a Java class of the same name exists: if is a rewrite macro in prim_imports.scm, not a
+syntax class, and define is a macro over the %define primitive. The "Where" column names the file to
+edit first and the kind of code it holds; a row that names two files distinguishes the public
+binding from the primitive it expands into.
+
+Form                           Where (kind)                              Purpose
+------------------------------+------------------------------------------+-----------------------------------------
+define                         kawa/lib/prim_imports.scm (Scheme macro) over %define in kawa/standard/define.java  top-level/body definition, procedure shorthand
+define-private                 kawa/lib/prim_imports.scm (Scheme macro), %define flag 5  same primitive, private flag
+define-constant                kawa/lib/prim_imports.scm (Scheme macro), %define flag  constant declaration
+define-alias                   kawa/standard/define_alias.java (Java syntax)  alias binding/type
+define-syntax                  kawa/lib/prim_imports.scm (Scheme macro) over %define-syntax in kawa/standard/define_syntax.java  macro binding
+define-syntax-case             kawa/lib/syntax.scm (Scheme macro)        convenience macro
+define-library                 kawa/standard/define_library.java (Java syntax)  R7RS library
+define-class                   kawa/standard/define_class.java (Java syntax)  object system class
+define-simple-class            kawa/standard/define_class.java (Java syntax, define_simple_class binding)  Java-facing class
+define-record-type             kawa/lib/DefineRecordType.scm (Scheme macro)  record type (Scheme level)
+define-enum                    kawa/lib/enums.scm (Scheme macro)         enum type (Scheme level)
+lambda                         kawa/standard/SchemeCompilation.java (Java; a kawa.lang.Lambda syntax object)  procedure and argument list
+let / let* / letrec / letrec*  kawa/lib/std_syntax.scm (let, let*), kawa/lib/prim_imports.scm (letrec); %let in kawa/standard/let.java  binding forms
+let-values / let*-values       kawa/lib/syntax.scm (Scheme macro)        multiple-value binding
+begin                          kawa/standard/begin.java (Java syntax)    sequencing
+set!                           kawa/standard/set_b.java (Java syntax)    assignment through a location/setter
+if                             kawa/lib/prim_imports.scm (Scheme rewrite syntax)  conditional
+cond / case / and / or         kawa/lib/std_syntax.scm (cond, and, or), kawa/lib/case_syntax.scm (case) — Scheme macros  derived conditionals
+do                             kawa/lib/std_syntax.scm (Scheme macro)    iteration
+quasiquote / unquote           kawa/lang/Quote.java (Java syntax)        quasi quotation
+syntax-rules                   kawa/standard/syntax_rules.java (Java syntax; builds kawa.lang.SyntaxRules)  pattern transformer
+syntax-case                    kawa/standard/syntax_case.java (Java syntax; builds kawa.lang.SyntaxCase)  arbitrary transformer
+syntax-error                   kawa/standard/syntax_error.java (Java syntax)  expansion-time error
+try-catch                      kawa/lib/prim_imports.scm (Scheme rewrite syntax) using kawa/standard/try_catch.java  exception handling
+fluid-let                      kawa/standard/fluid_let.java (Java syntax)  dynamic binding
+parameterize                   kawa/lib/parameterize.scm (Scheme macro)  parameter binding
+delay / delay-force            kawa/lib/std_syntax.scm (Scheme macro)    promise construction
+object                         kawa/standard/object.java (Java syntax)   anonymous class
+this                           kawa/standard/thisRef.java (Java syntax)  current instance macro
+include                        kawa/standard/Include.java (Java syntax)  source inclusion
+load                           kawa/standard/load.java (Java procedure/syntax)  run a source file
+require                        kawa/standard/require.java (Java syntax)  old module import
+import                         kawa/standard/ImportFromLibrary.java (Java syntax)  R7RS import
+export / module-export         kawa/standard/export.java (Java syntax)   module exports
+provide                        kawa/lib/misc_syntax.scm (Scheme macro)   feature declaration
+module-name                    kawa/standard/module_name.java (Java syntax)  module class name
+module-static                  kawa/standard/module_static.java (Java syntax)  static/instance module
+module-extends                 kawa/standard/module_extends.java (Java syntax)  module superclass
+module-implements              kawa/standard/module_implements.java (Java syntax)  module interfaces
+module-compile-options         kawa/standard/module_compile_options.java (Java syntax)  per-module options
+with-compile-options           kawa/standard/with_compile_options.java (Java syntax)  scoped options
+cond-expand                    kawa/standard/IfFeature.java (Java syntax)  feature selection
+constant-fold                  kawa/standard/constant_fold.java (Java syntax)  compile-time constant
+define-autoload                kawa/standard/define_autoload.java (Java syntax)  lazy binding
+define-unit                    kawa/standard/define_unit.java (Java syntax)  quantity unit
+append / vector-append         kawa/standard/append.java, kawa/standard/vector_append.java (Java procedures, not syntax)  primitive wrappers
+read-line / char-ready?        kawa/standard/read_line.java, kawa/standard/char_ready_p.java (Java procedures, not syntax)  port primitives
+
+Appendix C: glossary
+--------------------
+
+Term         Meaning in this tree
+------------+-----------------------------------------
+arglist      gnu.mapping.ArgList, the argument vector/list carried by a CallContext; an ArgListImpl holds an Object[], an ArgListPair holds a list.
+arity        the number of arguments a procedure accepts; Kawa records it in Procedure and uses it to reject wrong calls.
+CallContext  the reusable call frame: argument cursor, keyword bookkeeping, value stack, and the target for multiple values.
+closure      a lambda that captures variables; it becomes a generated class with fields for the captured values.
+Declaration  the compiler's binding record: name, type, flags (simple, constant, captured, fluid), and storage.
+environment  a map from symbols to locations; the top-level namespace is one.
+exactness    whether a number is exact (integer/rational) or inexact (floating); independent of Java class.
+Expression   the compiler IR node; every source form becomes one of QuoteExp, ReferenceExp, ApplyExp, LambdaExp, ...
+frame        the heap object holding captured variables for a closure.
+location     a settable box behind a Scheme variable; Location and its subclasses.
+module       a source file's definitions and actions, compiled to a class with exported fields.
+namespace    a named symbol table, e.g. the default namespace or a compound-symbol prefix.
+port         a Scheme input/output stream; InPort/OutPort.
+procedure    a callable Scheme object; Procedure, PrimProcedure, or a module method.
+promise      a delayed computation; gnu.mapping.Promise.
+sequence     the uniform indexable abstraction over lists, vectors, strings, and arrays.
+tail call    a call in tail position; with --full-tailcalls it does not grow the Java stack.
+target       the code-emission destination: stack, consumer, ignore, or conditional branch.
+Values       the multiple-value result tree in gnu.mapping.Values.
+
+If you find a mismatch between this manual and the source, the source wins. The two files most
+likely to be stale are kawa/lib (Scheme-level definitions can be added without touching Java) and
+kawa/standard (syntax classes). Appendix A is generated from the tree, not from memory.
+
+Kawa Scheme-only documentation. XHTML 1.1, CSS 2.0, one file, no scripts. Kawa 3.1.1, trimmed to the
+Scheme implementation. Last revised 2026-12-01. See COPYING for the license.

@@ -1679,6 +1679,195 @@ public class LambdaExp extends ScopeExp {
         comp.curLambda = save_lambda;
     }
 
+    /**
+     * Emit the forwarding-stub method bodies for a method that has
+     * several supported argument counts (a #!optional / #!rest
+     * argument list).  addMethodFor declares one Method per arity plus
+     * the real body method; the ordinary function path
+     * (compileAsMethod) fills in the stubs as part of its compile loop.
+     * A class method is instead compiled through
+     * ClassExp.compileMembers, which used to compile only the body of
+     * getMainMethod() and never emitted the stubs, so the generated
+     * class contained stub methods with no Code attribute
+     * (ClassFormatError "Absent Code attribute").  This helper gives the
+     * class path the same stubs.  It saves and restores comp.method,
+     * comp.curLambda, comp.curClass, comp.callContextVar and the
+     * declaration flags, so the caller can then compile the real body
+     * unchanged.
+     */
+    void compileClassMethodStubs(Compilation comp) {
+        // Emit the stubs on the same method array the body will be compiled
+        // into.  For an ordinary lambda primBodyMethods == primMethods; for
+        // a "pair" class (define-class) primMethods are the abstract
+        // interface methods and primBodyMethods the static implementations
+        // that getMainMethod() picks, so the stubs belong on the latter.
+        Method[] methods = primBodyMethods;
+        int numStubs = methods.length - 1;
+        if (numStubs <= 0)
+            return;
+        // The explicit supplied-parameter form (#!optional (b default b?))
+        // sets HAS_NONTRIVIAL_DEFAULT, and getMainMethod() then selects a
+        // different slot than the one compileAsMethod compiles the body
+        // into.  The class path is not modelled for that layout; leave it
+        // to the previous behaviour rather than emit an invalid
+        // LineNumberTable.
+        if (getFlag(HAS_NONTRIVIAL_DEFAULT))
+            return;
+        boolean isStatic = methods[0].getStaticFlag();
+        boolean isConstructor = "<init>".equals(methods[0].getName());
+        boolean needsEnv = getNeedsClosureEnv();
+        // A linked constructor passes the lexical link as an extra argument
+        // (arg1, right after the receiver); the static implementation of a
+        // pair class that also needs a link has an analogous shape.  This
+        // helper models the ordinary layouts, so leave those two exotic
+        // combinations to the previous behaviour (an absent-Code stub)
+        // rather than emit an unverifiable call.
+        LambdaExp outer = outerLambda();
+        if (needsEnv
+            && (isConstructor
+                || (isStatic && outer instanceof ClassExp
+                    && ((ClassExp) outer).isMakingClassPair())))
+            return;
+        boolean pairImpl = isStatic && ! needsEnv
+            && firstDecl() != null && firstDecl().isThisParameter();
+        boolean ctxArg = getCallConvention() >= Compilation.CALL_WITH_CONSUMER;
+        Type restArgType = restArgType();
+
+        // A default-argument expression that refers to a field compiles the
+        // field access through the current lambda's heap frame, so make the
+        // method the current lambda while its stubs are emitted (the class
+        // path normally sets curLambda only after this helper returns).
+        LambdaExp saveLambda = comp.curLambda;
+        ClassType saveClass = comp.curClass;
+        LambdaExp enclosing = outerLambda();
+        if (enclosing instanceof ClassExp)
+            comp.curClass = ((ClassExp) enclosing).instanceType;
+        else
+            comp.curClass = methods[0].getDeclaringClass();
+        comp.curLambda = this;
+
+        // Save declaration flags; clear them and the var slots afterwards
+        // so the caller compiles the real body against clean state, exactly
+        // as compileAsMethod does before compiling its body method.
+        long[] saveDeclFlags;
+        Method save_method = comp.method;
+        saveDeclFlags = new long[countDecls()];
+        int k = 0;
+        for (Declaration decl = firstDecl();
+             decl != null; decl = decl.nextDecl())
+            saveDeclFlags[k++] = decl.flags;
+
+        for (int i = 0; i < numStubs; i++) {
+            comp.method = methods[i];
+            CodeAttr code = comp.method.startCode();
+            Declaration decl;
+            Variable callContextSave = comp.callContextVar;
+            Variable var = code.getArg(0);
+            if (! isStatic) {
+                code.emitPushThis();
+                if (needsEnv)
+                    closureEnv = var;
+                var = code.getArg(1);
+            } else if (pairImpl) {
+                // A static implementation of a pair-class method takes the
+                // instance as its first argument; forward it as the receiver
+                // argument so the target signature matches.
+                code.emitLoad(var);
+                var = var.nextVar();
+            }
+            decl = firstDecl();
+            // A class method's declaration chain begins with the implicit
+            // "$this$" receiver (compiled as getArg(0)/emitPushThis above);
+            // the lambda path has no such entry, so skip it as a parameter.
+            // Bind it to arg0 so a default-argument expression that refers
+            // to a field still compiles against the right object.
+            if (decl != null && decl.isThisParameter()) {
+                decl.var = code.getArg(0);
+                decl = decl.nextDecl();
+            }
+            int copied = min_args + i;
+            if (getFlag(HAS_NONTRIVIAL_DEFAULT)
+                && i == numStubs-1
+                && restArgType != null)
+                copied++;
+            for (int j = 0;  j < copied;
+                 j++, decl = decl.nextDecl()) {
+                decl.flags |= Declaration.IS_SIMPLE;
+                decl.var = var;
+                code.emitLoad(var);
+                var = var.nextVar();
+                if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER)) {
+                    code.emitPushInt(1);
+                    decl = decl.nextDecl();
+                }
+            }
+            comp.callContextVar = ctxArg ? var : null;
+            boolean suppliedFlags = getFlag(HAS_NONTRIVIAL_DEFAULT);
+            int toCall = suppliedFlags ? numStubs : i + 1;
+            for (int j = i; decl != null
+                     && j < toCall
+                     && ! decl.getFlag(Declaration.IS_REST_PARAMETER); ) {
+                Expression defaultArg = decl.getInitValue();
+                if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER)
+                    && ! (defaultArg instanceof QuoteExp)) {
+                    code.emitPushDefaultValue(decl.getType());
+                } else {
+                    Target paramTarget =
+                        StackTarget.getInstance(decl.getType());
+                    defaultArg.compile(comp, paramTarget);
+                }
+                if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER)) {
+                    code.emitPushInt(0);
+                    decl = decl.nextDecl();
+                }
+                decl = decl.nextDecl();
+                j++;
+                // A constant default lets a stub jump directly to the arity
+                // that supplies it, instead of going through the chain.
+                if (toCall < numStubs
+                    && decl.getInitValue() instanceof QuoteExp)
+                    toCall++;
+            }
+            boolean varArgs = toCall == numStubs
+                && i < opt_args && restArgType != null;
+            if (varArgs) {
+                Expression arg;
+                String lastTypeName = restArgType.getName();
+                if (restArgType == LangObjType.listType
+                    || "gnu.lists.LList".equals(lastTypeName))
+                    arg = QuoteExp.emptyExp;
+                else if ("java.lang.Object[]".equals(lastTypeName))
+                    arg = new QuoteExp(Values.noArgs);
+                else // FIXME
+                    throw new Error("unimplemented #!rest type "+lastTypeName);
+                arg.compile(comp, restArgType);
+            }
+            if (ctxArg)
+                code.emitLoad(var);
+            if (isStatic)
+                code.emitInvokeStatic(methods[toCall]);
+            else if (isConstructor)
+                // Chain to the other constructor (a this(...) call).
+                code.emitInvokeSpecial(methods[toCall]);
+            else
+                code.emitInvokeVirtual(methods[toCall]);
+            code.emitReturn();
+            closureEnv = null;
+            comp.callContextVar = callContextSave;
+        }
+
+        // Restore declaration flags and clear var references.
+        k = 0;
+        for (Declaration decl = firstDecl();
+             decl != null; decl = decl.nextDecl()) {
+            decl.flags = saveDeclFlags[k++];
+            decl.var = null;
+        }
+        comp.method = save_method;
+        comp.curLambda = saveLambda;
+        comp.curClass = saveClass;
+    }
+
     public void compileBody(Compilation comp) {
         Target target;
         Variable callContextSave = comp.callContextVar;

@@ -55,14 +55,34 @@ public class FilePath
         */
         File f;
         if (str.startsWith("file:")) {
+            URI uri;
             try {
-                f = new File(new URI(str));
+                uri = new URI(str);
             } catch (URISyntaxException ex) {
                 throw new RuntimeException("bad file: URI syntax - "+str, ex);
             }
+            f = fileFromUri(uri);
         } else
             f = new File(str);
         return new FilePath(f, orig);
+    }
+
+    /** Convert a URI to a local file, rejecting the forms File cannot use.
+     * {@code new File(URI)} throws {@link IllegalArgumentException} for an
+     * opaque URI such as {@code file:foo} (one with no path component) and
+     * for a non-{@code file} scheme.  Callers get a message naming the URI
+     * instead of an exception whose text depends on the JDK version.
+     */
+    private static File fileFromUri(URI uri) {
+        if (! uri.isAbsolute() || uri.isOpaque())
+            throw new RuntimeException("bad file: URI (not hierarchical) - "
+                                       + uri);
+        try {
+            return new File(uri);
+        } catch (IllegalArgumentException ex) {
+            throw new RuntimeException("bad file: URI (not a local file) - "
+                                       + uri, ex);
+        }
     }
 
     public static FilePath valueOf(File file) {
@@ -71,7 +91,7 @@ public class FilePath
 
     public static FilePath valueOf(URI uri) {
         if (uri.isAbsolute())
-            return FilePath.valueOf(new File(uri));
+            return new FilePath(fileFromUri(uri));
         String ustr = uri.toString();
         char sep = File.separatorChar;
         if (sep != '/')
