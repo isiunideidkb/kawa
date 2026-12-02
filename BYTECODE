@@ -669,9 +669,9 @@ CodeAttr: the assembler.  It owns
     and exception ranges, plus `exception_table` and
     `exception_table_length`;
   * `locals` (LocalVarsAttr) and `lines` (LineNumbersAttr);
-  * `stackMap` (StackMapTableAttr) -- the frame bytes, or null when the
-    class file version is below 50 (the constructor sets
-    GENERATE_STACK_MAP_TABLE and DONT_USE_JSR from the version).
+  * `stackMap` (StackMapTableAttr) -- the frame bytes.  Every CodeAttr
+    now generates frames: this tree emits class file version 50 or later
+    only, and the pre-50 no-stack-map mode was removed.
 
 Every `emitXxx` writes opcode bytes and adjusts `SP`/`stack_types`; a
 wrong adjustment does not fail here, it fails in the verifier.  That is
@@ -711,7 +711,7 @@ that state, attached to labels:
     the extra stack item a handler frame carries.
 
 A label receives a frame only if a fixup marked it
-(`needsStackMapEntry`, set by a goto/jsr/conditional transfer and by a
+(`needsStackMapEntry`, set by a goto/conditional transfer and by a
 switch case), or if it is a handler start, and only if it is actually
 used.  Offset 0 is not inherently special: it becomes a frame site when
 a backward branch targets it.
@@ -743,9 +743,11 @@ verbatim.  Now AsmClassWriter decodes it and re-encodes it (18) -- the
 bytes are the same information, but ASM wants visitFrame calls, not a
 blob.
 
-Frames are only computed for class file versions >= 50.  For older
-versions (and for classes read from the platform that were compiled that
-way) there is no StackMapTable and the verifier infers.
+The pre-50 mode is gone.  `ClassType` defaults to version 52 and the
+compiler sets 52 as well; `CodeAttr` always builds a StackMapTable, and
+`AsmClassWriter` no longer has a "below 50" branch.  Classes read from
+the platform may still carry their own version, but writing is for
+version 50 and later only (26).
 
 
 16. ASMCLASSWRITER: THE REPLAY PIPELINE
@@ -855,11 +857,14 @@ Translation rules worth stating:
 Opcode values that ASM's Opcodes interface does not name (LDC_W=19,
 LDC2_W=20, WIDE=196, GOTO_W=200, JSR_W=201) are declared as constants in
 CodeTranslator so the decoder stays a straight switch on the JVMS
-numbers.
+numbers.  JSR_W is still named for one purpose only: to reject it.
 
-Legacy subroutines (jsr/ret, used by inlined finally in old class files)
-are decoded and replayed like branches; Kawa itself only emits them for
-class file versions below 50, where no stack maps exist.
+Legacy subroutines (jsr/ret, used by inlined finally in pre-50 class
+files) are no longer replayed.  `CodeAttr` has no emitter for them and
+`CodeTranslator` throws UnsupportedOperationException at jsr, jsr_w or
+ret, because class files of version 50 and later cannot contain
+subroutines.  A class read from an old file therefore remains readable
+and disassemblable, but it cannot be written back through AsmClassWriter.
 
 
 18. REPLAYING FRAMES: DECODE, THEN RE-ENCODE COMPRESSED
@@ -975,7 +980,7 @@ it back).
 20. WHAT THE WRITER REFUSES, AND WHY
 ====================================
 
-Two hard limits, both deliberate:
+Three hard limits, all deliberate:
 
   invokedynamic (0xBA)
     Kawa's model has CpoolInvokeDynamic (bootstrap-method index plus a
@@ -988,6 +993,13 @@ Two hard limits, both deliberate:
     and MethodProc dispatch), so the refusal is a guard, not a limitation
     on the language.
 
+  jsr/jsr_w/ret (0xA8/0xC9/0xA9)
+    These are the legacy subroutine instructions used for inlined
+    finally before class file version 50.  Version 50 and later forbid
+    them (JVMS 4.10.1), and this tree no longer emits or writes older
+    class files, so CodeTranslator throws UnsupportedOperationException
+    instead of replaying them.
+
   non-empty raw attributes
     See 19.  ClassFormatError, not a silent drop.
 
@@ -996,9 +1008,12 @@ Not refused, but out of scope:
   * module-info classes.  writeHeader handles ACC_MODULE (no super
     class), because reading platform classes can produce one; Kawa does
     not generate modules itself.
-  * class file versions above 52.  The writer visits whatever major
-    version CodeAttr recorded, so a caller can raise it; frames are still
+  * class file versions 50 and above.  The writer visits whatever major
+    version CodeAttr recorded, so a caller can raise it; frames are
     required from 50 up, and ASM does not care about the exact version.
+    Versions below 50 are not supported: they predate stack maps and
+    may use jsr/ret, and the old no-stack-map writer branch was removed
+    in this revision (53).
 
 
 21. READING A CLASS FILE: CLASSFILEINPUT
@@ -1306,10 +1321,13 @@ Messages seen in practice, and what they mean:
 25. INVARIANTS A PATCH MUST NOT BREAK
 =====================================
 
-  1. The public API of gnu.bytecode is unchanged by the ASM rewrite:
+  1. The client API used to build and write a class is unchanged:
      clients build ClassType/Field/Method/CodeAttr and call
      writeToStream/writeToArray/writeToFile.  No client may be asked to
-     know about ASM.
+     know about ASM.  (The dead hand-written serializer helpers --
+     ConstantPool.write, CpoolEntry.write, Method.write, Field.write and
+     Attribute.writeAll -- were removed in this revision, see 53; the
+     only writer is AsmClassWriter.)
   2. `ClassWriter(0)` must stay 0.  Recomputing frames destroys the
      property that frames come from the compiler's own type model, which
      knows classes generated in the same compilation.
@@ -1338,10 +1356,14 @@ Messages seen in practice, and what they mean:
     names, so the read namespace does not apply to them.
   * Module-info and records: representable as class files, not generated
     by Kawa.
-  * Class file versions: any, but frames are required from 50 up.
+  * Class file versions: 50 and up.  Versions below 50 are unsupported
+    (no stack maps, jsr/ret allowed); the writer has no branch for them,
+    and writeHeader refuses major < 50 with ClassFormatError.
+  * Legacy jsr/ret subroutines: refused on write (20); CodeAttr emits
+    only the modern exception-table/finally form.
   * The writer does not optimise.  It replays exactly the instruction
     stream CodeAttr produced, with the same branch distances ASM
-    chooses; instruction selection (short forms, jsr vs goto, ldc vs
+    chooses; instruction selection (short forms, goto vs goto_w, ldc vs
     ldc_w) was decided in CodeAttr.
   * No constant-pool compaction: ASM interns its own entries, so an
     unused entry in Kawa's pool simply never reaches the file.
@@ -1381,12 +1403,16 @@ way to see what ClassWriter produced when a class file is suspect.
 
 The major version is 44 + N for Java N.  Kawa's --target accepts 6..50,
 so it can write 50..94; the build itself uses javac.source=8, hence 52.
-ClassType's own default is JDK_1_5_VERSION (49): a ClassType built
-without an explicit version is Java 5, not Java 8.  Compilation sets the
-version from COMPILED_JAVA_SOURCE, which is 8 in kawa/Version.java.
+ClassType's own default is now JDK_1_8_VERSION (52), matching the
+compiler and the ASM writer; the old Java 5 default (49) and the
+JDK_1_1..JDK_1_5 constants were removed with the pre-50 support.
+Compilation still sets the version from COMPILED_JAVA_SOURCE, which is
+8 in kawa/Version.java.
 
-  49  Java 5   annotations, generics signatures, enum, varargs flags
-  50  Java 6   StackMapTable; split verifier; frames required from here
+  49  Java 5   annotations, generics signatures, enum, varargs flags --
+              readable, but not a supported write target
+  50  Java 6   StackMapTable; split verifier; frames required from here;
+              oldest version this tree writes
   51  Java 7   invokedynamic; jsr/ret forbidden; stricter frame typing
   52  Java 8   type annotations, MethodParameters, default/static methods
   53  Java 9   ACC_MODULE, Module/ModulePackages/ModuleMainClass
@@ -1405,15 +1431,15 @@ version from COMPILED_JAVA_SOURCE, which is 8 in kawa/Version.java.
 
 Two consequences for this tree:
 
-  * CodeAttr sets DONT_USE_JSR in its constructor when the class version is
-    50 or later (the same threshold at which it turns on
-    GENERATE_STACK_MAP_TABLE).  The JVMS itself forbids jsr/ret only from
-    v51, but Kawa is conservative at 50 because the stack-map verifier does
-    not model subroutines.  Kawa emits no jsr in new code; the flag also
-    keeps old code from being replayed into a modern class.
+  * There is no jsr/ret mode and no flag for it any more.  CodeAttr always
+    emits the modern exception-table/finally form, and CodeTranslator
+    refuses jsr/jsr_w/ret.  The JVMS forbids those opcodes from v51, and
+    after this revision the writer supports only v50 and later, so the
+    conservative v50 cutoff is now the only path.
   * StackMapTableAttr is required from v50 up whenever a method has a
     branch, switch, handler, or a local range the verifier must merge.
-    A v49 class can load without frames; a v52 class cannot.
+    A v49 class can load without frames, but v49 is no longer a supported
+    output version.
 
 Do not raise a class version to get a feature the compiler does not
 model.  A v55 class with a hand-built NestMembers attribute and no
@@ -1694,8 +1720,10 @@ number will be wrong.
 
 Legacy jsr/ret: a subroutine is a mini-procedure with its own return
 address type.  Frames for jsr/ret are notoriously hard to compute, which
-is why the JVMS forbids them from v51 and Kawa's CodeAttr refuses to emit
-them from v50 on (28).
+is why the JVMS forbids them from v51.  This tree removed the branch
+entirely: CodeAttr has no jsr/ret emitter, and AsmClassWriter refuses
+the opcodes (20, 53).  Finally blocks use the modern exception-table
+form with an exit code, not a subroutine.
 
 
 33. CODEATTR INTERNALS
@@ -1733,8 +1761,8 @@ a loop header may be visited more than once.
 processFixups() is a multi-pass rewriter, not a single patch loop.  It:
 
   1. assigns provisional positions, expanding every fixup to its
-     maximum size (goto -> goto_w, jsr -> jsr_w, conditional -> conditional
-     plus goto_w, switch -> up to 3 padding bytes);
+     maximum size (goto -> goto_w, conditional -> conditional plus
+     goto_w, switch -> up to 3 padding bytes);
   2. follows FIXUP_MOVE chains, which reorder code to remove redundant
      gotos and to move fragments to the end;
   3. patches offsets, deletes three-byte goto-to-next patterns, converts
@@ -1745,7 +1773,7 @@ FIXUP kinds (CodeAttr constants):
 
   DEFINE, DEFINE_UNREACHABLE   a label definition
   SWITCH, CASE                switch base and case offsets
-  GOTO, JSR, TRANSFER         branch fixups
+  GOTO, TRANSFER              branch fixups (jsr/ret removed)
   TRANSFER2                    a branch that needed the 2-byte form
   DELETE3                     three bytes to remove
   MOVE, MOVE_TO_END           code reordering
@@ -1957,11 +1985,12 @@ through the model rather than through javap:
     For `<init>` the count is reduced by the synthetic outer-link slot
     when `hasOuterLink()` is true.
 
-  * `ClassType.setClassfileVersion(int major, int minor)` has a packing
-    bug: it computes `(major & 0xFFFF) * 0x10000 + (minor * 0xFFFF)`, not
-    `(major << 16) | (minor & 0xFFFF)`.  `minor = 0` works; a non-zero
-    minor is corrupted.  In-tree callers use the one-int setter.  This is
-    B-26, not a writer bug; the writer only reads the getters.
+  * `ClassType.setClassfileVersion(int major, int minor)` packs
+    `((major & 0xFFFF) << 16) | (minor & 0xFFFF)`, which is the same
+    layout `getClassfileMajorVersion`/`getClassfileMinorVersion` read.
+    The old expression multiplied `minor` by `0xFFFF`; that was B-26 and
+    is fixed in this revision (53).  The writer still only reads the
+    getters; it does not re-pack the int.
 
   * The reader's byte[] overload must be selected explicitly from Scheme
     with a `::byte[]` local.  With an untyped value the compiler may pick
@@ -5314,6 +5343,122 @@ loader or the environment that holds them.
   A patch that changes one of these should update the corresponding
   section here in the same commit.  Everything else in this file is
   either format-level (Part I-V) or a consequence of these anchors.
+
+
+53. THE 2026-12-02 DEFECT AND DEAD-CODE PASS
+============================================
+
+This revision fixed five source-level defects, corrected one stale
+documentation entry (B-26), and removed the last branches of two
+obsolete implementations.  The changes are deliberately small at each
+site; the behaviour that remains is the behaviour the manuals describe.
+
+53.1 Fixed defects
+
+  Field.setStaticFlag(false) and Method.setStaticFlag(false)
+    Both used `flags ^= ~Access.STATIC`.  XOR with the complement
+    inverts every bit except STATIC, so clearing STATIC on a field or
+    method also set PRIVATE, FINAL, SYNTHETIC and every other flag.
+    The fix is the conventional `flags &= ~Access.STATIC`.  Setting the
+    flag was already correct (`|=`).
+
+  ClassType.setInterface(false)
+    The else branch was `access_flags &= ~Access.INTERFACE|Access.ABSTRACT`.
+    `~` binds tighter than `|`, so this reads
+    `(access_flags & ~INTERFACE) | ABSTRACT` and never clears
+    ABSTRACT; a class that stopped being an interface stayed abstract.
+    The fix is `access_flags &= ~(Access.INTERFACE|Access.ABSTRACT)`,
+    which matches the ChangeLog contract "also set/clear ABSTRACT".
+
+  ClassType.removeField
+    The consistency check built an Error and dropped it:
+    `if (field != expected) new Error();`.  A mismatched Field was then
+    removed anyway, corrupting the linked list and the count.  It now
+    throws, so the caller sees the bug instead of a silently damaged
+    class.
+
+  ClassType.getAllInterfaces
+    addInterfaces returned false when getInterfaces() answered null --
+    which is the normal answer for a parsed class with no
+    superinterfaces -- and getAllInterfaces interpreted false as a
+    failure and returned null.  A class implementing one interface that
+    itself had no superinterfaces therefore lost all of its interfaces.
+    addInterfaces is now void: a null array simply ends that branch, and
+    the map still stops a cycle.  getAllInterfaces returns the complete
+    set (an empty array when there is none), and every caller already
+    handled both null and empty.
+
+  CodeAttr.emitReturn
+    The try-stack guard was also a discarded `new Error();`, so a
+    return compiled inside a try/finally emitted a raw JVM return and
+    skipped the finally block.  It now throws
+    `Error("emitReturn called inside a try/finally block")`.  Code that
+    leaves a try block with a value must use ExitableBlock, which is
+    the path that routes through the finally code with an exit code
+    (31); the guard makes the misuse loud instead of silently wrong.
+
+  ClassType.setClassfileVersion(int, int)  [B-26, documentation]
+    The manuals described this setter as multiplying minor by 0xFFFF.
+    The source already used `(major & 0xFFFF) * 0x10000 + (minor & 0xFFFF)`,
+    which is numerically the same as the documented fix; the stale text
+    was the defect.  The expression is now written unambiguously as
+    `((major & 0xFFFF) << 16) | (minor & 0xFFFF)`, the layout the two
+    getters read, and the manuals describe it that way.  No behaviour
+    changed; the writer keeps reading the getters and never re-packs.
+
+53.2 Dead code removed
+
+Two old implementations were no longer reachable once AsmClassWriter
+became the writer and class file version 50 the minimum.
+
+  Hand-written serializer
+    ConstantPool.write, the CpoolEntry.write abstract method and every
+    Cpool*.write override, Method.write(DataOutputStream, ClassType),
+    Field.write(DataOutputStream, ClassType), Attribute.writeAll and
+    ClassType.to_utf8 had no caller after the ASM rewrite.  They are
+    gone.  CodeAttr.write must still exist because Attribute declares
+    it, but it now throws UnsupportedOperationException: the Code
+    attribute is written only by CodeTranslator.  Attribute.write
+    itself remains, because rawAttribute uses it to prove that an
+    unknown attribute has a zero-length body (19).
+
+  Class file versions below 50
+    - CodeAttr no longer has GENERATE_STACK_MAP_TABLE / DONT_USE_JSR
+      flags: every CodeAttr builds a StackMapTable.
+    - emitJsr and emitRet, FIXUP_JSR and the TryState.finally_ret_addr
+      field are removed.  ExitableBlock and CodeAttr.emitFinallyStart/
+      emitFinallyEnd have only the modern exit-code path.
+    - CodeTranslator refuses jsr, jsr_w and ret with
+      UnsupportedOperationException instead of replaying them (17, 20).
+    - writeHeader refuses a major version below 50 with ClassFormatError,
+      so an explicitly lowered ClassType cannot produce a file the
+      writer does not model.
+    - PrimType.emitCoerceToObject always calls the boxed valueOf;
+      the pre-Java-5 `new Box(...)` path is gone.
+    - Compilation.loadClassRef always emits a class constant; the
+      getForNameHelper()/class$ fallback is gone.
+    - ClassType's default version is 52, and the JDK_1_1..JDK_1_5
+      constants plus setClassfileVersionJava5 were removed.
+
+Reading is unaffected: ClassFileInput still parses any version byte,
+and ClassTypeWriter/dump can still disassemble jsr/ret in a class that
+was read from disk.  Only writing is restricted to version 50 and
+later.
+
+53.3 How to verify
+
+  ant test                         all 654 checks, JDK 21
+  java -cp lib/kawa.jar:... gnu.bytecode.dump Foo.class
+                                   see the version and frames
+  javap -v -p Foo.class            confirm StackMapTable, no jsr/ret
+
+The test suite exercises the compiler, the writer (test-compile writes a
+class then loads it) and the reader (tests/reader.scm).  The setting form
+of setStaticFlag is exercised by every class the compiler emits, but no
+test calls the clearing form (false), setInterface(false), removeField
+with a foreign Field, getAllInterfaces on a parsed interface with no
+superinterfaces, or emitReturn inside a try block; that is why those
+defects survived until this source review.
 
 
 -- end of BYTECODE --

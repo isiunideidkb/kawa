@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /** A CONSTANT_{Field,Method,InterfaceMethod}Ref entry in the constant pool. */
 
 public class
@@ -51,13 +49,6 @@ CpoolRef extends CpoolEntry
     if (hash == 0)
       hash = hashCode(clas, nameAndType);
     return hash;
-  }
-
-  void write (DataOutputStream dstr) throws java.io.IOException
-  {
-    dstr.writeByte (tag);
-    dstr.writeShort (clas.index);
-    dstr.writeShort (nameAndType.index);
   }
 
   public void print (ClassTypeWriter dst, int verbosity)

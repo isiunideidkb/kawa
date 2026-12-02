@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 public class Field extends Location
     implements AttrContainer, Member
                // FUTURE: javax.lang.model.VariableElement
@@ -48,7 +46,7 @@ public class Field extends Location
         if (is_static)
             flags |= Access.STATIC;
         else
-            flags ^= ~Access.STATIC;
+            flags &= ~Access.STATIC;
     }
 
     public final boolean getStaticFlag() {
@@ -79,15 +77,6 @@ public class Field extends Location
         }
     }
 
-    void write(DataOutputStream dstr, ClassType classfile)
-        throws java.io.IOException {
-        dstr.writeShort (flags);
-        dstr.writeShort (name_index);
-        dstr.writeShort (signature_index);
-
-        Attribute.writeAll(this, dstr);
-    }
-  
     void assign_constants(ClassType classfile) {
         ConstantPool constants = classfile.constants;
         Type t = getType();

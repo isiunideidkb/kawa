@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /** A CONSTANT_MethodType entry in the constant pool. */
 
 public class CpoolMethodType extends CpoolEntry {
@@ -13,10 +11,6 @@ public class CpoolMethodType extends CpoolEntry {
     } 
 
     public int getTag() { return ConstantPool.METHOD_TYPE; }
-
-    void write (DataOutputStream dstr) throws java.io.IOException {
-	throw new Error();
-    }
 
     public void print (ClassTypeWriter dst, int verbosity) {
 	if (verbosity > 0) {

@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /** A CONSTANT_Utf8 entry in the constant pool. */
 
 public class CpoolUtf8 extends CpoolEntry
@@ -32,12 +30,6 @@ public class CpoolUtf8 extends CpoolEntry
   public final String getString()
   {
     return string;
-  }
-
-  void write (DataOutputStream dstr) throws java.io.IOException
-  {
-	dstr.writeByte (1);  // CONSTANT_Utf8
-	dstr.writeUTF (string);
   }
 
   public void print (ClassTypeWriter dst, int verbosity)

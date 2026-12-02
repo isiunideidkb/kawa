@@ -47,8 +47,6 @@ public class ConstantPool {
     return pool[index];
   }
 
-  boolean locked;
-
   CpoolEntry[] hashTab;
 
   void rehash ()
@@ -96,8 +94,6 @@ public class ConstantPool {
 	      return utf;
 	  }
       }
-    if (locked)
-      throw new Error("adding new Utf8 entry to locked contant pool: "+s);
     return new CpoolUtf8(this, h, s);
   }
 
@@ -323,18 +319,6 @@ public class ConstantPool {
     return addRef(tag, clas, nameType);
   }
 
-  void write (java.io.DataOutputStream dstr) throws java.io.IOException
-  {
-    dstr.writeShort(count+1);
-    for (int i = 1; i <= count; i++)
-      {
-	CpoolEntry entry = pool[i];
-	if (entry != null)
-	  entry.write (dstr);
-      }
-    locked = true;
-  }
-
     /** Get or create a CpoolEntry at a given index.
      * If there is an existing entry, it must match the tag.
      * If not, a new one is create of the class appropriate for the tag.
@@ -343,8 +327,6 @@ public class ConstantPool {
         index = index & 0xffff;
         CpoolEntry entry = pool[index];
         if (entry == null) {
-            if (locked)
-                throw new Error("adding new entry to locked contant pool");
             switch (tag) {
             case UTF8: entry = new CpoolUtf8(); break;
             case INTEGER:

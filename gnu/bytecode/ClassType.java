@@ -8,19 +8,16 @@ import java.util.*;
 public class ClassType extends ObjectType 
   implements AttrContainer, Externalizable, Member
 {
-  public static final int JDK_1_1_VERSION = 45 * 0x10000 + 3;
-  public static final int JDK_1_2_VERSION = 46 * 0x10000 + 0;
-  public static final int JDK_1_3_VERSION = 47 * 0x10000 + 0;
-  public static final int JDK_1_4_VERSION = 48 * 0x10000 + 0;
-  public static final int JDK_1_5_VERSION = 49 * 0x10000 + 0;
+  /** Class file version 50 is the oldest version this tree emits or writes. */
   public static final int JDK_1_6_VERSION = 50 * 0x10000 + 0;
   public static final int JDK_1_7_VERSION = 51 * 0x10000 + 0;
   public static final int JDK_1_8_VERSION = 52 * 0x10000 + 0;
   public static final int JAVA_9_VERSION = 53 * 0x10000 + 0;
   public static final int JAVA_10_VERSION = 54 * 0x10000 + 0;
 
-  // An old but generally valid default value.
-  int classfileFormatVersion = JDK_1_5_VERSION;
+  // The same version Compilation.defaultClassFileVersion produces for the
+  // javac.source=8 build: every class this tree writes carries stack maps.
+  int classfileFormatVersion = JDK_1_8_VERSION;
 
   public short getClassfileMajorVersion ()
   {
@@ -32,7 +29,7 @@ public class ClassType extends ObjectType
   }
   public void setClassfileVersion (int major, int minor)
   {
-    classfileFormatVersion = (major & 0xFFFF) * 0x10000 + (minor & 0xFFFF);
+    classfileFormatVersion = ((major & 0xFFFF) << 16) | (minor & 0xFFFF);
   }
   public void setClassfileVersion (int code)
   {
@@ -41,10 +38,6 @@ public class ClassType extends ObjectType
   public int getClassfileVersion ()
   {
     return classfileFormatVersion;
-  }
-  public void setClassfileVersionJava5 ()
-  {
-    setClassfileVersion(JDK_1_5_VERSION);
   }
 
   /** Find a ClassType with the given name, or create a new one.
@@ -471,10 +464,8 @@ public class ClassType extends ObjectType
         if (allInterfaces == null) {
             LinkedHashMap<String,ClassType> map =
                 new LinkedHashMap<String,ClassType>();
-            for (ClassType t = this; t != null; t = t.getSuperclass()) {
-                if (! t.addInterfaces(map))
-                    return null;
-            }
+            for (ClassType t = this; t != null; t = t.getSuperclass())
+                t.addInterfaces(map);
             ClassType[] allInts = new ClassType[map.size()];
             int i = 0;
             for (ClassType intf : map.values()) {
@@ -485,16 +476,17 @@ public class ClassType extends ObjectType
         return allInterfaces;
     }
 
-    private boolean addInterfaces(LinkedHashMap<String,ClassType> map) {
+    private void addInterfaces(LinkedHashMap<String,ClassType> map) {
         ClassType[] intfs = getInterfaces();
         if (intfs == null)
-            return false;
+            return;     // no interfaces: not a failure
         for (ClassType intf : intfs) {
-            if (map.put(intf.getName(), intf) == null
-                && ! intf.addInterfaces(map))
-                return false;
+            // The map also breaks cycles: a superinterface that is already
+            // recorded is not visited (and therefore not recursed into)
+            // again.
+            if (map.put(intf.getName(), intf) == null)
+                intf.addInterfaces(map);
         }
-        return true;
     }
 
   public void setInterfaces (ClassType[] interfaces)
@@ -528,7 +520,7 @@ public class ClassType extends ObjectType
   public final void setInterface(boolean val)
   {
     if (val) access_flags |= Access.INTERFACE|Access.ABSTRACT;
-    else access_flags &= ~Access.INTERFACE|Access.ABSTRACT;
+    else access_flags &= ~(Access.INTERFACE|Access.ABSTRACT);
   }
 
   public final boolean isFinal ()
@@ -548,17 +540,6 @@ public class ClassType extends ObjectType
   Field fields;
   int fields_count;
   Field last_field;
-  /**  Constant pool index of "ConstantValue". */
-  int ConstantValue_name_index;
-
-  /** Constant pool index of "Code". */
-  int Code_name_index;
-
-  /** Constant pool index of "LocalVariableTable". */
-  int LocalVariableTable_name_index;
-
-  /** Constant pool index of "LineNumberTable". */
-  int LineNumberTable_name_index;
 
   /** Get the fields of this class. */
   public final synchronized Field getFields()
@@ -689,7 +670,7 @@ public class ClassType extends ObjectType
 
     public void removeField(Field field, Field prev) {
         if (field != (prev == null ? fields : prev.next))
-            new Error();
+            throw new Error("removeField: field is not in this class");
         if (prev == null)
             fields = field.next;
         else
@@ -1260,44 +1241,6 @@ public class ClassType extends ObjectType
 	throw new InternalError(ex.toString());
       }
     return stream.toByteArray ();    
-  }
-
-  /**
-   * Convert a String to a Utf8 byte array.
-   * @param str the input String.
-   * @return the input encoded as a utf8 byte array.
-   */
-  public static byte[] to_utf8 (String str)
-  {
-    if (str == null)
-      return null;
-    int str_len = str.length ();
-    int utf_len = 0;
-    for (int i = 0; i < str_len; i++) {
-      int c = str.charAt(i);
-      if ((c > 0) && (c <= 0x7F))
-	utf_len++;
-      else if (c <= 0x7FF)
-	utf_len += 2;
-      else
-	utf_len += 3;
-    }
-    byte[] buffer = new byte[utf_len];
-    int j = 0;
-    for (int i = 0; i < str_len; i++) {
-      int c = str.charAt(i);
-      if ((c > 0) && (c <= 0x7F))
-	buffer[j++] = (byte) c;
-      else if (c <= 0x7FF) {
-	buffer[j++] = (byte) (0xC0 | ((c >>  6) & 0x1F));
-	buffer[j++] = (byte) (0x80 | ((c >>  0) & 0x3F));
-      } else {
-	buffer[j++] = (byte) (0xE0 | ((c >> 12) & 0x0F));
-	buffer[j++] = (byte) (0x80 | ((c >>  6) & 0x3F));
-	buffer[j++] = (byte) (0x80 | ((c >>  0) & 0x3F));
-      }
-    }
-    return buffer;
   }
 
   /** True if this class/interface implements the interface iface. */

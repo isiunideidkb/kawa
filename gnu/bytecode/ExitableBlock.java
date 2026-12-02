@@ -116,19 +116,6 @@ public class ExitableBlock
       endLabel = new Label(code);
     if (activeTry == initialTryState)
       code.emitGoto(endLabel);
-    else if (code.useJsr())
-      {
-        for (TryState stack = code.try_stack;
-             stack != initialTryState; stack = stack.previous)
-          {
-            if (stack.finally_subr != null         // there is a finally block
-                && stack.finally_ret_addr == null) // 'return' is not inside it
-              {
-                code.emitJsr(stack.finally_subr);
-              }
-          }
-        code.emitGoto(endLabel);
-      }
     else
       {
         if (currentTryState == null)

@@ -17,9 +17,6 @@ public class TryState {
   /** If this "try" has a "finally", the Label of the "finally" sub-routine. */
   Label finally_subr;
 
-  /** Used for the return address of the finally subroutine (if any). */
-  Variable finally_ret_addr;
-
   /** Non-null if we need a temporary to save the result. */
   Variable saved_result;
 

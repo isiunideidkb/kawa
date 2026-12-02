@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /** A CONSTANT_MethodHandle entry in the constant pool. */
 
 public class CpoolMethodHandle extends CpoolEntry {
@@ -30,12 +28,6 @@ public class CpoolMethodHandle extends CpoolEntry {
         if (hash == 0)
             hash = hashCode(kind, reference);
         return hash;
-    }
-
-    void write (DataOutputStream dstr) throws java.io.IOException {
-        dstr.writeByte(ConstantPool.METHOD_HANDLE);
-        dstr.writeByte(kind);
-        dstr.writeShort(reference.index);
     }
 
     public void print (ClassTypeWriter dst, int verbosity) {

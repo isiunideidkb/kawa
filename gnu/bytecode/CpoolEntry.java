@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /**
  * An entry in the constant pool of a ClassType.
  * Each entry belong to the constant pool table of the "owning"
@@ -33,9 +31,6 @@ abstract public class CpoolEntry
 
   public int hashCode () { return hash; }
 
-  abstract void write(DataOutputStream str)
-       throws java.io.IOException;
-
   /**
    * Enter current element into cpool.hashTab.
    */
@@ -52,8 +47,6 @@ abstract public class CpoolEntry
   public CpoolEntry (ConstantPool cpool, int h)
   {
      hash = h;
-     if (cpool.locked)
-       throw new Error("adding new entry to locked contant pool");
      index = ++cpool.count;
 
      // (Re-)allocate the cpool.pool array if need be.

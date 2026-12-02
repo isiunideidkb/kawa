@@ -31,10 +31,10 @@ import org.objectweb.asm.Type;
  * <p>Division of labour:
  * <ul>
  *   <li>{@code CodeAttr} remains the assembler.  It decides the instruction
- *       encoding (including branch shortening and the {@code jsr}/{@code ret}
- *       form used below class file version 50), allocates local slots, builds
- *       the exception table, and - for version 50 and later - computes the
- *       stack map from its own type model.  Its instruction array is final
+ *       encoding (including branch shortening), allocates local slots, builds
+ *       the exception table, and computes the stack map from its own type
+ *       model.  Every class it assembles is version 50 or later, so there is
+ *       no {@code jsr}/{@code ret} mode.  Its instruction array is final
  *       after {@code processFixups}.</li>
  *   <li>This class decodes that array and replays it into a
  *       {@link MethodVisitor}, together with the line-number table,
@@ -87,9 +87,6 @@ final class AsmClassWriter implements Opcodes
   private AsmClassWriter ()
   {
   }
-
-  /** Class files at or above this major version carry stack maps. */
-  private static final int VERSION_STACK_MAP = 50;
 
   /**
    * Flags for the {@link ClassWriter}.
@@ -153,8 +150,12 @@ final class AsmClassWriter implements Opcodes
     else
       superName = "java/lang/Object";   // an interface, or a model without one
 
-    int version = ((ctype.getClassfileMinorVersion() & 0xFFFF) << 16)
-      | (ctype.getClassfileMajorVersion() & 0xFFFF);
+    int major = ctype.getClassfileMajorVersion() & 0xFFFF;
+    if (major < 50)
+      throw new ClassFormatError
+        ("class file version " + major + " is not supported:"
+         + " this writer emits version 50 and later");
+    int version = ((ctype.getClassfileMinorVersion() & 0xFFFF) << 16) | major;
 
     cw.visit(version, ctype.access_flags, ctype.getInternalName(),
              signatureOf(ctype), superName, ifaceNames);
@@ -796,12 +797,15 @@ final class AsmClassWriter implements Opcodes
    * into a {@link MethodVisitor}.
    *
    * <p>{@code CodeAttr} remains the assembler: it owns branch shortening,
-   * local-slot allocation, the exception table and the choice between
-   * {@code jsr}/{@code ret} and inlined finally blocks.  Its output is a plain
-   * JVM instruction stream, which is what this class walks.  Everything that
-   * a class file needs and an instruction stream does not carry - the
-   * constant pool, the {@code Code} attribute framing, stack-map frames -
-   * is left to ASM.
+   * local-slot allocation, the exception table and the modern exit-code
+   * form of finally blocks.  Its output is a plain JVM instruction stream,
+   * which is what this class walks.  Everything that a class file needs and
+   * an instruction stream does not carry - the constant pool, the
+   * {@code Code} attribute framing, stack-map frames - is left to ASM.
+   *
+   * <p>Legacy {@code jsr}/{@code ret} subroutines are not replayed: class
+   * file version 50 and later forbid them, and CodeAttr no longer emits
+   * them.  Encountering one is an UnsupportedOperationException.
    */
   static final class CodeTranslator implements Opcodes
   {
@@ -1096,9 +1100,6 @@ final class AsmClassWriter implements Opcodes
       if (attr == null || attr.data == null || attr.dataLength < 3)
         return;
       Method method = code.getMethod();
-      if (method.getDeclaringClass().getClassfileMajorVersion()
-          < VERSION_STACK_MAP)
-        return;
 
       FrameCursor cursor = new FrameCursor(attr.data, 2);
       Object[] locals = initialLocals(method);
@@ -1447,7 +1448,6 @@ final class AsmClassWriter implements Opcodes
 
         case ILOAD: case LLOAD: case FLOAD: case DLOAD: case ALOAD:
         case ISTORE: case LSTORE: case FSTORE: case DSTORE: case ASTORE:
-        case RET:
           mv.visitVarInsn(op, bytes[pc + 1] & 0xFF);
           return pc + 2;
 
@@ -1464,9 +1464,15 @@ final class AsmClassWriter implements Opcodes
           return pc + 3;
 
         case GOTO:
-        case JSR:
-          mv.visitJumpInsn(op, labelAt(pc + s2(bytes, pc + 1)));
+          mv.visitJumpInsn(GOTO, labelAt(pc + s2(bytes, pc + 1)));
           return pc + 3;
+
+        case JSR:
+        case RET:
+          throw new UnsupportedOperationException
+            ("legacy jsr/ret subroutine at offset " + pc
+             + ": this tree emits class files of version 50 and later,"
+             + " where subroutines are no longer allowed");
 
         case TABLESWITCH:
           {
@@ -1586,10 +1592,14 @@ final class AsmClassWriter implements Opcodes
           return pc + 4;
 
         case GOTO_W:
-        case JSR_W:
-          mv.visitJumpInsn(op == GOTO_W ? GOTO : JSR,
-                          labelAt(pc + s4(bytes, pc + 1)));
+          mv.visitJumpInsn(GOTO, labelAt(pc + s4(bytes, pc + 1)));
           return pc + 5;
+
+        case JSR_W:
+          throw new UnsupportedOperationException
+            ("legacy jsr_w subroutine at offset " + pc
+             + ": this tree emits class files of version 50 and later,"
+             + " where subroutines are no longer allowed");
 
         default:
           throw new ClassFormatError("unknown opcode " + op

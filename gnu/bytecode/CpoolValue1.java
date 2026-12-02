@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /** A CONSTANT_Integer or CONSTANT_Float entry in the constant pool. */
 
 public class CpoolValue1 extends CpoolEntry
@@ -34,12 +32,6 @@ public class CpoolValue1 extends CpoolEntry
     if (hash == 0)
       hash = value;
     return hash;
-  }
-
-  void write (DataOutputStream dstr) throws java.io.IOException
-  {
-    dstr.writeByte (tag);
-    dstr.writeInt (value);
   }
 
   public void print (ClassTypeWriter dst, int verbosity)

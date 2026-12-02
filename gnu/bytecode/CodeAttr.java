@@ -30,10 +30,6 @@ public class CodeAttr extends Attribute implements AttrContainer
 
   SourceDebugExtAttr sourceDbgExt;
 
-  public static final int GENERATE_STACK_MAP_TABLE = 1;
-  public static final int DONT_USE_JSR = 2;
-  int flags;
-
   public Type[] stack_types;
   Type[] local_types = new Type[20];
 
@@ -51,11 +47,6 @@ public class CodeAttr extends Attribute implements AttrContainer
    * Note that processFixups may expand/contract the code array.  */
   int PC;
   byte[] code;
-
-  boolean useJsr()
-  {
-    return (flags & DONT_USE_JSR) == 0;
-  }
 
   /* The exception handler table, as a vector of quadruples
      (start_pc, end_pc, handler_pc, catch_type).
@@ -77,11 +68,9 @@ public class CodeAttr extends Attribute implements AttrContainer
   static final int FIXUP_CASE = 3;
   /** The offset points to a goto instruction. */
   static final int FIXUP_GOTO = 4;
-  /** The offset points to a jsr instruction. */
-  static final int FIXUP_JSR = 5;
   /** The offset points to a conditional transfer (if_xxx) instruction. */
   static final int FIXUP_TRANSFER = 6;
-  /** A FIXUP_GOTO_, FIXUP_JSR, or FIXUP_TRANSFER that uses a 2-byte offset. */
+  /** A FIXUP_GOTO or FIXUP_TRANSFER that uses a 2-byte offset. */
   static final int FIXUP_TRANSFER2 = 7;
   /** The offsets points to 3 bytes that should be deleted. */
   static final int FIXUP_DELETE3 = 8;
@@ -240,8 +229,9 @@ public class CodeAttr extends Attribute implements AttrContainer
     super ("Code");
     addToFrontOf(meth);
     meth.code = this;
-    if (meth.getDeclaringClass().getClassfileMajorVersion() >= 50)
-      flags |= GENERATE_STACK_MAP_TABLE|DONT_USE_JSR;
+    // Class files of version 50 and later require stack maps and forbid
+    // legacy jsr/ret subroutines.  This tree has no older output path, so
+    // every CodeAttr is in that mode.
   }
 
   public final void reserve (int bytes)
@@ -342,25 +332,22 @@ public class CodeAttr extends Attribute implements AttrContainer
         for (int size = type.getSizeInWords(); -- size > 0; )
           offset++;
       }
-    if ((flags & GENERATE_STACK_MAP_TABLE) != 0)
+    stackMap = new StackMapTableAttr();
+
+    int[] encodedLocals = new int[20+offset];
+    int count = 0;
+    for (int i = 0; i < offset;  i++)
       {
-        stackMap = new StackMapTableAttr();
-        
-        int[] encodedLocals = new int[20+offset];
-        int count = 0;
-        for (int i = 0; i < offset;  i++)
-          {
-            int encoded = stackMap.encodeVerificationType(local_types[i], this);
-            encodedLocals[count++] = encoded;
-            int tag = encoded & 0xFF;
-            if (tag == 3 || tag == 4)
-              i++;
-          }
-        stackMap.encodedLocals = encodedLocals;
-        stackMap.countLocals = count;
-        stackMap.encodedStack = new int[10];
-        stackMap.countStack = 0;
+        int encoded = stackMap.encodeVerificationType(local_types[i], this);
+        encodedLocals[count++] = encoded;
+        int tag = encoded & 0xFF;
+        if (tag == 3 || tag == 4)
+          i++;
       }
+    stackMap.encodedLocals = encodedLocals;
+    stackMap.countLocals = count;
+    stackMap.encodedStack = new int[10];
+    stackMap.countStack = 0;
   }
 
     void setPreviousLabelHere(Label here) {
@@ -1633,14 +1620,6 @@ public class CodeAttr extends Attribute implements AttrContainer
     setUnreachable();
   }
 
-  public final void emitJsr (Label label)
-  {
-    fixupAdd(FIXUP_JSR, label);
-    reserve(3);
-    put1(168);
-    PC += 2;
-  }
-
   ExitableBlock currentExitableBlock;
   int exitableBlockLevel;
 
@@ -1868,26 +1847,6 @@ public class CodeAttr extends Attribute implements AttrContainer
   public final void emitIfLe ()
   {
     emitGotoIfGt(emitIfRaw());
-  }
-
-  /** Emit a 'ret' instruction.
-    * @param var the variable containing the return address */
-  public void emitRet (Variable var)
-  {
-    int offset = var.offset;
-    if (offset < 256)
-      {
-	reserve(2);
-	put1(169);  // ret
-	put1(offset);
-      }
-    else
-      {
-	reserve(4);
-	put1(196);  // wide
-	put1(169);  // ret
-	put2(offset);
-      }
   }
 
   public final void emitThen()
@@ -2141,7 +2100,7 @@ public class CodeAttr extends Attribute implements AttrContainer
   public final void emitReturn ()
   {
     if (try_stack != null)
-      new Error();
+      throw new Error("emitReturn called inside a try/finally block");
     emitRawReturn();
   }
 
@@ -2339,12 +2298,8 @@ public class CodeAttr extends Attribute implements AttrContainer
 	  emitStore(try_stack.saved_result);
         if (try_stack.end_label == null)
           try_stack.end_label = new Label();
-	if (try_stack.finally_subr == null || useJsr())
-          {
-            if (try_stack.finally_subr != null)
-              emitJsr(try_stack.finally_subr);
-            emitGoto(try_stack.end_label);
-          }
+	if (try_stack.finally_subr == null)
+          emitGoto(try_stack.end_label);
         else
           {
             if (try_stack.exitCases != null)
@@ -2364,51 +2319,27 @@ public class CodeAttr extends Attribute implements AttrContainer
     try_stack.end_try = getLabel();
 
     pushScope();
-    if (useJsr())
+    if (reachableHere())
+      emitGoto(try_stack.finally_subr);
+    addHandler(try_stack.start_try, try_stack.end_try, Type.javalangThrowableType);
+    if (try_stack.saved_result != null)
+      emitStoreDefaultValue(try_stack.saved_result);
+    if (try_stack.exitCases != null)
       {
-        SP = 0;
-        emitCatchStart((ClassType) null);
-        emitStore(try_stack.exception);
-        emitJsr(try_stack.finally_subr);
-        emitLoad(try_stack.exception);
-        emitThrow();
-      }
-    else
-      {
-        if (reachableHere())
-          emitGoto(try_stack.finally_subr);
-        addHandler(try_stack.start_try, try_stack.end_try, Type.javalangThrowableType);
-        if (try_stack.saved_result != null)
-          emitStoreDefaultValue(try_stack.saved_result);
-        if (try_stack.exitCases != null)
-          {
-            emitPushInt(-1);  // Return switch case code.
-            emitSwap();
-          }
+        emitPushInt(-1);  // Return switch case code.
+        emitSwap();
       }
     try_stack.finally_subr.define(this);
-    
-    if (useJsr())
-      {
-        Type ret_addr_type = Type.objectType;
-        try_stack.finally_ret_addr = addLocal(ret_addr_type);
-        pushType(ret_addr_type);
-        emitStore(try_stack.finally_ret_addr);
-      }
-    else
-      {
-        // Stack contents at the start of the finally block:
-        // an integer exit code, but only if (exitCases != null).
-        // a Throwable or null
-      }
+
+    // Stack contents at the start of the finally block:
+    // an integer exit code, but only if (exitCases != null).
+    // a Throwable or null
   }
 
   public void emitFinallyEnd()
   {
     if (! reachableHere())
       try_stack.end_label = null;
-    else if (useJsr())
-      emitRet(try_stack.finally_ret_addr);
     else if (try_stack.end_label == null && try_stack.exitCases == null)
       {
         emitThrow();
@@ -2641,10 +2572,8 @@ public class CodeAttr extends Attribute implements AttrContainer
 		delta -= 3;
 		break;
 	      }
-	    // ... else fall through ...
-	  case FIXUP_JSR:
 	    if (PC >= 0x8000)
-	      delta += 2;  // May need to convert goto->goto_w, jsr->jsr_w.
+	      delta += 2;  // May need to convert goto to goto_w.
 	    break;
 	  case FIXUP_TRANSFER:
 	    if (PC >= 0x8000)
@@ -2714,7 +2643,6 @@ public class CodeAttr extends Attribute implements AttrContainer
 	    new_size += padding;
 	    break;
 	  case FIXUP_GOTO:
-	  case FIXUP_JSR:
 	  case FIXUP_TRANSFER:
 	    int rel = label.position - (offset+delta);
             label.needsStackMapEntry = true;
@@ -2799,7 +2727,6 @@ public class CodeAttr extends Attribute implements AttrContainer
 		old_pc += 3;
 		break;
 	      case FIXUP_GOTO:
-	      case FIXUP_JSR:
 	      case FIXUP_TRANSFER:
 		delta = label.position - new_pc;
 		byte opcode = code[old_pc];
@@ -2814,7 +2741,7 @@ public class CodeAttr extends Attribute implements AttrContainer
 		  }
 		else
 		  {
-		    // Change goto to goto_w; jsr to jsr_w:
+		    // Change goto to goto_w.
 		    opcode = (byte) (opcode + (200-167));
 		  }
 		new_code[new_pc++] = opcode;
@@ -2930,24 +2857,16 @@ public class CodeAttr extends Attribute implements AttrContainer
       + Attribute.getLengthAll(this);
   }
 
+  /**
+   * The historical serializer is gone: a Code attribute is written only by
+   * {@code AsmClassWriter.CodeTranslator}, which replays the instruction
+   * stream into ASM.  This method remains because {@link Attribute}
+   * declares it, but there is no class-file writer that calls it.
+   */
   public void write (DataOutputStream dstr) throws java.io.IOException
   {
-    dstr.writeShort (max_stack);
-    dstr.writeShort (max_locals);
-    dstr.writeInt (PC);
-    dstr.write (code, 0, PC);
-
-    dstr.writeShort (exception_table_length);
-    int count = exception_table_length;
-    for (int i = 0;  --count >= 0;  i += 4)
-      {
-	dstr.writeShort(exception_table[i]);
-	dstr.writeShort(exception_table[i+1]);
-	dstr.writeShort(exception_table[i+2]);
-	dstr.writeShort(exception_table[i+3]);
-      }
-
-    Attribute.writeAll(this, dstr);
+    throw new UnsupportedOperationException
+      ("Code attribute is written by AsmClassWriter, not by Attribute.write");
   }
 
   public void print (ClassTypeWriter dst) 

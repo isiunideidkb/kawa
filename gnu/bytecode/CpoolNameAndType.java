@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /** A CONSTANT_NameAndType entry in the constant pool. */
 
 public class CpoolNameAndType extends CpoolEntry
@@ -43,13 +41,6 @@ public class CpoolNameAndType extends CpoolEntry
     if (hash == 0)
       hash = hashCode(name, type);
     return hash;
-  }
-
-  void write (DataOutputStream dstr) throws java.io.IOException
-  {
-    dstr.writeByte (ConstantPool.NAME_AND_TYPE);
-    dstr.writeShort (name.index);
-    dstr.writeShort (type.index);
   }
 
   public void print (ClassTypeWriter dst, int verbosity)

@@ -2,8 +2,6 @@
 // This is free software;  for terms and warranty disclaimer see ./COPYING.
 
 package gnu.bytecode;
-import java.io.*;
-
 /**
   * Represents a method in a <code>ClassType</code>.
   * <p>
@@ -97,7 +95,7 @@ public class Method implements AttrContainer, Member {
         if (is_static)
             access_flags |= Access.STATIC;
         else
-            access_flags ^= ~Access.STATIC;
+            access_flags &= ~Access.STATIC;
     }
 
     public final boolean getStaticFlag() {
@@ -201,15 +199,6 @@ public class Method implements AttrContainer, Member {
 
     public void compile_push_this() {
         code.emitPushThis();
-    }
-
-    void write (DataOutputStream dstr, ClassType classfile)
-            throws java.io.IOException {
-        dstr.writeShort (access_flags);
-        dstr.writeShort (name_index);
-        dstr.writeShort (signature_index);
-
-        Attribute.writeAll(this, dstr);
     }
 
     public static String makeSignature(Type arg_types[], Type return_type) {

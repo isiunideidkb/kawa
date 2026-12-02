@@ -134,18 +134,11 @@ public class PrimType extends Type {
 	code.emitFi();
 	return;
       }
-    Method method;
     Type[] args = new Type[1];
     args[0] = this;
-    if (code.getMethod().getDeclaringClass().classfileFormatVersion >= ClassType.JDK_1_5_VERSION)
-        method = clas.getDeclaredMethod("valueOf", args);
-    else
-      {
-        method = clas.getDeclaredMethod("<init>", args);
-        code.emitNew(clas);
-        code.emitDupX();
-        code.emitSwap();
-      }
+    // valueOf is the Java 5+ boxing entry point; the bytecode back end no
+    // longer supports older class file versions.
+    Method method = clas.getDeclaredMethod("valueOf", args);
     code.emitInvoke(method);
   }
 

@@ -16,7 +16,7 @@ Scheme到 JVM bytecode psudo-code是什么样子的 怎么具体的初始化 怎
 
 然后
 
-给gnu.bytecode 筛查潜在的Bug和问题 以及提高Robustness , strip一些不存在的分支 文件 完善BYTECODE
+给gnu.bytecode 筛查潜在的Bug和问题 以及提高Robustness , strip一些不存在的分支 文件 完善BYTECODE : wip
 
 然后
 

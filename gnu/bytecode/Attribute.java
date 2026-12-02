@@ -139,24 +139,6 @@ public abstract class Attribute
     return count;
   }
 
-  public static void writeAll (AttrContainer container, DataOutputStream dstr)
-    throws java.io.IOException
-  {
-    int count = count(container);
-    dstr.writeShort(count);
-    for (Attribute attr = container.getAttributes();
-	 attr != null;  attr = attr.next)
-      {
-	if (attr.isSkipped())
-	  continue;
-	if (attr.name_index == 0)
-	  throw new Error("Attribute.writeAll called without assignConstants");
-	dstr.writeShort(attr.name_index);
-	dstr.writeInt(attr.getLength());
-	attr.write(dstr);
-      }
-  }
-
   public void print (ClassTypeWriter dst)
   {
     dst.print("Attribute \"");
