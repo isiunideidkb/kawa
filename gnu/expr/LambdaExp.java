@@ -445,12 +445,40 @@ public class LambdaExp extends ScopeExp {
         return primMethods[index < length ? index : length - 1];
     }
 
-    /** Get the method that contains the actual body of the procedure.
-     * (The other methods are just stubs that call that method.) */
+    /** Get the method the CallContext check method should invoke.
+     * (The other methods are just stubs that call the body.)  For an
+     * ordinary procedure this is the body.  When an explicit
+     * supplied-parameter variable added an extra body arity, the check
+     * method passes the declared parameters and the second-to-last stub,
+     * which supplies the boolean flag itself, is the right entry point.
+     * See {@link #getBodyMethod} for the method that holds the body. */
     public final Method getMainMethod() {
         Method[] methods = primBodyMethods;
         return methods == null ? null
             : methods[methods.length-(getFlag(HAS_NONTRIVIAL_DEFAULT)?2:1)];
+    }
+
+    /** Get the method that contains the compiled body.  compileAsMethod
+     * writes the body into the last method of the array, and the class
+     * path (ClassExp.compileMembers) must use the same slot so the
+     * forwarding stubs and the body agree. */
+    public final Method getBodyMethod() {
+        Method[] methods = primBodyMethods;
+        return methods == null ? null : methods[methods.length-1];
+    }
+
+    /** True if some parameter names an explicit supplied-parameter
+     * variable (the third element of (name default supplied), marked
+     * with IS_SUPPLIED_PARAMETER but not IS_PARAMETER).  addMethodFor
+     * must know this at declaration time, which may be before
+     * PushApply sets HAS_NONTRIVIAL_DEFAULT on this lambda. */
+    final boolean hasSuppliedParameter() {
+        for (Declaration decl = firstDecl(); decl != null;
+             decl = decl.nextDecl())
+            if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER)
+                && ! decl.getFlag(Declaration.IS_PARAMETER))
+                return true;
+        return false;
     }
 
     /** Return the parameter type of the "keyword/rest" parameters. */
@@ -934,7 +962,12 @@ public class LambdaExp extends ScopeExp {
             || getFlag(HAS_NONTRIVIAL_PATTERN)) { simpleMatch = false; numStubs = 0; } // For simplicity - FIXME?
         boolean varArgs = max_args < 0 || min_args + numStubs < max_args;
 
-        boolean handleSuppliedArg = numStubs > 0 && getFlag(HAS_NONTRIVIAL_DEFAULT);
+        // HAS_NONTRIVIAL_DEFAULT may not be set yet when a class method is
+        // declared: ClassExp.declareParts calls addMethodFor for the whole
+        // class before PushApply visits the children.  The explicit
+        // supplied-parameter declaration is present from parsing time, so
+        // use it to choose the same layout compileAsMethod expects.
+        boolean handleSuppliedArg = numStubs > 0 && hasSuppliedParameter();
         if (handleSuppliedArg)
             numStubs++;
         Method[] methods = new Method[numStubs + 1];
@@ -1646,29 +1679,7 @@ public class LambdaExp extends ScopeExp {
                 comp.method.initCode();
                 allocChildClasses(comp);
                 allocParameters(comp);
-                if (getFlag(HAS_NONTRIVIAL_DEFAULT)) {
-                    for (Declaration decl = firstDecl();
-                         decl != null; decl = decl.nextDecl()) {
-                        Expression defaultArg = decl.getInitValue();
-                        if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER)) {
-                            Declaration supp = decl.nextDecl();
-                            if (! (defaultArg instanceof QuoteExp)) {
-                                CodeAttr code = comp.method.getCode();
-                                supp.load(null, 0, comp,
-                                          Target.pushValue(Type.booleanType));
-                                Label doneDefault = new Label(code);
-                                code.emitGotoIfIntNeZero(doneDefault);
-                                code.emitIfThen();
-                                Target paramTarget =
-                                    StackTarget.getInstance(decl.getType());
-                                defaultArg.compile(comp, paramTarget);
-                                decl.compileStore(comp);
-                                doneDefault.define(code);
-                            }
-                            decl = supp;
-                        }
-                    }
-                }
+                compileDefaultArgs(comp);
                 enterFunction(comp);
 
                 compileBody(comp);
@@ -1677,6 +1688,41 @@ public class LambdaExp extends ScopeExp {
 
         comp.method = save_method;
         comp.curLambda = save_lambda;
+    }
+
+    /** Emit code for non-constant default arguments of optional
+     * parameters that have an explicit supplied-parameter variable.
+     * The forwarding stubs pass a sentinel when the default was not
+     * supplied by the caller; here the real default expression runs
+     * only in that case.  Called for the ordinary-function path from
+     * compileAsMethod and for the class-method path from
+     * ClassExp.compileMembers. */
+    void compileDefaultArgs(Compilation comp) {
+        if (! getFlag(HAS_NONTRIVIAL_DEFAULT))
+            return;
+        for (Declaration decl = firstDecl();
+             decl != null; decl = decl.nextDecl()) {
+            Expression defaultArg = decl.getInitValue();
+            if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER)) {
+                Declaration supp = decl.nextDecl();
+                if (supp == null)
+                    continue;
+                if (! (defaultArg instanceof QuoteExp)) {
+                    CodeAttr code = comp.method.getCode();
+                    supp.load(null, 0, comp,
+                              Target.pushValue(Type.booleanType));
+                    Label doneDefault = new Label(code);
+                    code.emitGotoIfIntNeZero(doneDefault);
+                    code.emitIfThen();
+                    Target paramTarget =
+                        StackTarget.getInstance(decl.getType());
+                    defaultArg.compile(comp, paramTarget);
+                    decl.compileStore(comp);
+                    doneDefault.define(code);
+                }
+                decl = supp;
+            }
+        }
     }
 
     /**
@@ -1704,14 +1750,6 @@ public class LambdaExp extends ScopeExp {
         Method[] methods = primBodyMethods;
         int numStubs = methods.length - 1;
         if (numStubs <= 0)
-            return;
-        // The explicit supplied-parameter form (#!optional (b default b?))
-        // sets HAS_NONTRIVIAL_DEFAULT, and getMainMethod() then selects a
-        // different slot than the one compileAsMethod compiles the body
-        // into.  The class path is not modelled for that layout; leave it
-        // to the previous behaviour rather than emit an invalid
-        // LineNumberTable.
-        if (getFlag(HAS_NONTRIVIAL_DEFAULT))
             return;
         boolean isStatic = methods[0].getStaticFlag();
         boolean isConstructor = "<init>".equals(methods[0].getName());
@@ -1786,7 +1824,7 @@ public class LambdaExp extends ScopeExp {
                 decl = decl.nextDecl();
             }
             int copied = min_args + i;
-            if (getFlag(HAS_NONTRIVIAL_DEFAULT)
+            if (hasSuppliedParameter()
                 && i == numStubs-1
                 && restArgType != null)
                 copied++;
@@ -1802,7 +1840,7 @@ public class LambdaExp extends ScopeExp {
                 }
             }
             comp.callContextVar = ctxArg ? var : null;
-            boolean suppliedFlags = getFlag(HAS_NONTRIVIAL_DEFAULT);
+            boolean suppliedFlags = hasSuppliedParameter();
             int toCall = suppliedFlags ? numStubs : i + 1;
             for (int j = i; decl != null
                      && j < toCall

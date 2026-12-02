@@ -244,7 +244,7 @@ Action (one action per run; later file arguments belong to it)
 -f <file>                                 interpret a file                          supported
 -C <file> ...                             compile files to .class; options before -C apply  supported
 -s, --                                    force interactive console input           supported
---scriptN <file>                          read a file after skipping N header lines; N is attached  supported
+--scriptN <file>, --script N <file>       read a file after skipping N header lines  supported
 Compilation
 -d <dir>                                  directory for generated classes           supported
 -P <prefix>                               package prefix for generated class names  supported
@@ -317,10 +317,11 @@ not a shell-only trick:
 (newline)
 
 -f interprets a file; -C compiles it. --scriptN <file> skips the first N lines of the file before
-reading, for scripts whose header is not Scheme. The count is part of the option token: --script3
-works, while --script 3 treats "3" as the file name. A bare --script <file> skips no lines. -s and
--- are aliases that force the interactive console, not the end-of-options marker: both are listed
-as "start reading commands interactively" and neither makes later arguments non-options.
+reading, for scripts whose header is not Scheme. The count may be attached to the option (--script3
+file) or separated by whitespace when a file argument follows (--script 3 file). A lone --script 3
+still treats "3" as the file name, because no file argument follows; a bare --script <file> skips no
+lines. -s and -- are aliases that force the interactive console, not the end-of-options marker: both
+are listed as "start reading commands interactively" and neither makes later arguments non-options.
 
 3.5 Exit status
 
@@ -974,8 +975,8 @@ not in the calling lexical scope.
 11.2 Locations
 
 A location is a settable box and also a procedure. (location var) returns the location of a settable
-variable; there is no location? predicate in this tree, so use (procedure? loc) as the available
-test. Read it by calling it, (loc), and write it with (set! (loc) value).
+variable. (location? x) is true for the location procedure returned by (location ...) and for a bare
+gnu.mapping.Location. Read it by calling it, (loc), and write it with (set! (loc) value).
 make-location, get and loc-set! are not bound in this tree. (environment-bound? env sym) exposes the
 binding table; environment-lookup is not bound.
 
@@ -1095,12 +1096,13 @@ Java-facing object in Scheme.
   makes a method static; #!rest and #!optional work, separately and mixed, in define-simple-class,
   object and define-class methods and in a define-simple-class constructor. An optional method
   gets one forwarding method per supported arity; each forwarding method supplies the defaults
-  and calls the next arity. Three limits remain: a default value may not refer to a field of the
-  class; #!optional is not supported in a constructor of a class that also captures an enclosing
-  lexical variable; and an optional specifier may not name an explicit supplied parameter (the
-  third element of (name default supplied), ERRATA 2.7). A #!key method is still generated without the callable slot the
-  call site expects, so the module fails with "no known slot" and a findInstance error; write
-  explicit arities instead of #!key.
+  and calls the next arity. An optional specifier may also name an explicit supplied parameter
+  (the third element of (name default supplied)); the boolean reports whether the caller supplied
+  that argument. Two limits remain: a default value may not refer to a field of the class, and
+  #!optional is not supported in a constructor of a class that also captures an enclosing lexical
+  variable. A #!key method is rejected at compile time with "#!key is not supported in a class
+  method; write explicit arities with #!optional", because keyword dispatch needs the
+  CallContext-based check method that the class path does not generate.
 - class-name: overrides the generated class name; access: also applies to the class. allocate: is
   not a keyword in this tree.
 - define-class is the older, more dynamic object system; it still works ((make ClassName)
@@ -1127,9 +1129,11 @@ object allocates an instance of an anonymous class implementing the named interf
 the named class. Each method is written ((name args ...) body ...); an empty argument list is
 ((name) ...), not ((name () ...)). Fields may be declared before the methods and are visible in
 their bodies. Method bodies are ordinary Scheme. (this) returns the current instance inside a
-method; it is a macro, not a variable. An *init* method on an object literal may take an empty
-argument list; a parameterized *init* is not supported there (ERRATA 2.5), though a
-define-simple-class constructor may take parameters.
+method; it is a macro, not a variable. An *init* method on an object literal is called with no
+arguments, so it may not have required parameters. #!optional parameters with defaults do work,
+because they generate a no-argument forwarding method; a required parameter is reported at compile
+time ("an object literal *init* method cannot take required arguments"). A define-simple-class
+constructor may take parameters.
 
 13.5 Enumeration types
 
@@ -1166,9 +1170,9 @@ rather than silently picking one. invoke-static never considers instance methods
 calls a superclass implementation explicitly.
 
 The explicit procedures in the right-hand column that take a field or method name are available
-from the default environment, except set-field! and set-static-field!. Those two are exported by
-`(kawa reflect)`; add `(import (kawa reflect))` before using them, otherwise the reference is
-unbound. The colon shorthand and set! work without the import.
+from the default environment, including set-field! and set-static-field!. They are also exported
+by `(kawa reflect)`, so an explicit import of that library does no harm, but none is required.
+The colon shorthand and set! likewise need no import.
 
 14.2 Java arrays
 
@@ -1182,6 +1186,10 @@ length: n, or ((primitive-array-new int) n), when the size is a run-time express
 primitive-array-set/get/length names are macros over an element type; they do not take the array
 as their first argument.
 
+A Java varargs parameter also accepts an explicit array, exactly as the JVM does: with a
+String[] value arr, (java.lang.ProcessBuilder arr) selects ProcessBuilder(String...) directly
+instead of wrapping arr in a second array.
+
 Scheme vectors and Java arrays are different types. A uniform vector (#u8) wraps a Java byte[]; a
 general vector is not an Object[]. Use (->Type[] v) or (primitive-array-new ...) when a Java API
 demands an array.
@@ -1189,9 +1197,11 @@ demands an array.
 14.3 Java exceptions and null
 
 #!null is Java null. Scheme's #f is not null; passing #f to a Java method that expects an object
-sends a Boolean. Java exceptions propagate as Scheme conditions; try-catch catches them by class. To
-throw a Java exception, construct it and call (primitive-throw ex) or (throw ex) where the exception
-is a condition object.
+sends a Boolean. A null literal is never applicable to a primitive parameter, and an array
+parameter is only a possible match, so a competing reference overload wins: (java.lang.String:valueOf
+#!null) is the string "null", not a call to valueOf(int) or valueOf(char[]). Java exceptions
+propagate as Scheme conditions; try-catch catches them by class. To throw a Java exception, construct
+it and call (primitive-throw ex) or (throw ex) where the exception is a condition object.
 
 14.4 Calling Scheme from Java
 
@@ -1527,20 +1537,20 @@ Target        Runs                     Checks  What it proves
 -------------+-------------------------+--------+-----------------------------------------
 test-smoke    a one-line -e program    1       the launcher, the reader, the evaluator, and exit status
 test-core     tests/core.scm           83      core Scheme semantics: numbers, strings, lists, vectors, control, records, parameters, ports, promises, continuations, eval, locations
-test-objects  tests/objects.scm        57      class emission from Scheme: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments, try-finally, arrays, anonymous classes, enums
+test-objects  tests/objects.scm        59      class emission from Scheme: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments, try-finally, arrays, anonymous classes, enums
 test-libs     tests/libs.scm           90      kawa/lib and the SRFI surfaces: lists, strings, vectors, bytevectors, SRFI 1/13/69, regex, ports, format
-test-manual   tests/manual.scm         78      the forms this manual documents, used as executable examples
+test-manual   tests/manual.scm         79      the forms this manual documents, used as executable examples
 test-syntax   tests/syntax.scm         89      lexical syntax and datum forms, macros, argument lists, import sets and libraries
 test-data     tests/data.scm           106     numbers, bitwise operations, characters, strings, lists, vectors, uniform vectors, arrays, streams, (rnrs hashtables)
-test-java     tests/java.scm           47      Java interop: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null
+test-java     tests/java.scm           50      Java interop: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null
 test-reader   tests/reader.scm         40      ClassFileInput's naming policy, platform names, shape collisions, raw parsing and malformed input; it checks names and visible behaviour, not object identity (22.4)
 test-meta     tests/meta.scm           15      a meta-circular evaluator self-hosted in Scheme (mc-eval), independent of the host eval
 test-load     tests/project/run.scm    12      a five-file project loaded with (load ...) and run
 test-compile  tests/compile/Hello.scm  5       compiling a program to a class file, then loading and running the class
 
-Total: 623 checks across the groups shown above (including test-smoke); test-cli (3.5) adds a
-further 19, for a full-suite total of 642. The numbers are not a promise for future edits; they are
-the clean-run counts of 2026-12-01 and should be updated when a group grows.
+Total: 629 checks across the groups shown above (including test-smoke); test-cli (3.5) adds a
+further 25, for a full-suite total of 654. The numbers are not a promise for future edits; they are
+the clean-run counts of 2026-12-02 and should be updated when a group grows.
 
 Each test file ends with (finish!), which raises a Scheme error if any check failed. In batch mode
 an uncaught error makes kawa.repl exit non-zero, so the Ant task's failonerror turns it into a build

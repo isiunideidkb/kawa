@@ -23,15 +23,15 @@ StackMapTable frames, exception tables, and the constant pool.
 | --- | --- | --- |
 | `harness.scm` | -- | `check`, `check-true`, `check-error`, `finish!`, `tc-same?` |
 | `core.scm` | 83 | core Scheme semantics: numbers, strings, lists, vectors, control, records, parameters, ports, promises, continuations, `eval`, locations |
-| `objects.scm` | 57 | `define-simple-class`: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments, `try-finally`, arrays, anonymous classes, enums |
+| `objects.scm` | 59 | `define-simple-class`: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments (including an explicit supplied parameter), `try-finally`, arrays, anonymous classes, enums |
 | `libs.scm` | 90 | `kawa/lib` and the SRFI surfaces: lists, strings, vectors, bytevectors, SRFI 1/13/69, regex, ports, `format` |
-| `manual.scm` | 78 | executable examples of the forms the user manual documents, section by section |
+| `manual.scm` | 79 | executable examples of the forms the user manual documents, section by section |
 | `syntax.scm` | 89 | lexical syntax and datum forms (chapters 4 and 7), macros, argument lists, import sets and libraries |
 | `data.scm` | 106 | numbers, bitwise operations, characters, strings, lists, vectors, uniform vectors, arrays, streams, `(rnrs hashtables)` |
-| `java.scm` | 47 | Java interoperability: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null |
+| `java.scm` | 50 | Java interoperability: static members, constructors, varargs (including an explicit array), primitive and object arrays, casts, exceptions, null |
 | `reader.scm` | 40 | `gnu.bytecode.ClassFileInput`: policy on/off, raw parsing, platform names, collisions, malformed input, documented limits B-23/B-24 |
 | `meta.scm` | 15 | a meta-circular evaluator self-hosted in Scheme (`mc-eval`), independent of the host eval; shields `eval` in its own environment to prove it |
-| `cli.scm` | 19 | command line: actions, `--help`/`--version`, removed options, exit status, `--scriptN`, `--target`, `--main` |
+| `cli.scm` | 25 | command line: actions, `--help`/`--version`, removed options, exit status, `--scriptN` and `--script N`, `--target`, `--main`, and two diagnosed class-method limits |
 | `project/` | 12 | five files loaded with `(load ...)` in dependency order: helpers, a closure-based queue, a matrix library, an entry point |
 | `compile/Hello.scm` | 5 | compiled to a `.class` file, then run as a class; nothing is interpreted |
 
@@ -158,16 +158,16 @@ can be observed from Scheme are exercised indirectly:
 
 ### Manual claims this tree does not support
 
-The current USER-MANUAL.txt already records most of these itself (the
-bracket operator, `#2a` versus `#2#`, `(e Type body)` clauses, the unbound
-names, the `prefix` spelling, `string-trim`'s left-only behaviour,
-keywords also being symbols, and `#!null` being false in a conditional).
-The remaining places where the manual and the implementation disagree —
-array construction, the explicit field procedures, `location?`,
-`--script N`, exit status, and the documented class-method defects — are
-listed in `../ERRATA`, with the exact message from the failing run.  The
-tests do not assert those as expected failures; they use the working
-form and leave the mismatch to ERRATA.
+The ERRATA repair pass brought the manual and the implementation back
+into agreement: array construction, the explicit field procedures,
+`location?`, `--script N`, and exit status are now stated in the manual
+the way the tree behaves and the working forms are exercised here.
+Two class-method shapes cannot be given sensible semantics from the
+class path — a required-argument `*init*` on an object literal and
+`#!key` in a class method — and are compile-time errors rather than
+invalid class files; `../ERRATA` records the messages and the
+regressions.  The tests assert only behaviour that works, plus the two
+cli checks that the diagnostics are reported.
 
 ## Where the details are
 

@@ -247,6 +247,19 @@ public class repl extends Procedure0or1 {
     int nextActionArgCount = -1;
     boolean usedActionArgCount = false;
 
+    /** True if the argument is one or more ASCII decimal digits. */
+    static boolean isDecimalNumber(String arg) {
+        int len = arg.length();
+        if (len == 0)
+            return false;
+        for (int i = 0;  i < len;  i++) {
+            char ch = arg.charAt(i);
+            if (ch < '0' || ch > '9')
+                return false;
+        }
+        return true;
+    }
+
     public int processArgs(String[] args, int iArg, int maxArg,
                            boolean argsOnly) {
         boolean something_done = false;
@@ -293,6 +306,17 @@ public class repl extends Procedure0or1 {
                         skipLines = Integer.parseInt(count);
                     } catch (Exception ex) {
                         iArg = maxArg; // force bad_option.
+                    }
+                }
+                else if (iArg + 1 < maxArg && isDecimalNumber(args[iArg])) {
+                    // Also accept the spaced form "--script N file".
+                    // A lone "--script 3" keeps its old meaning (3 is the
+                    // file name), because there is no following file.
+                    try {
+                        skipLines = Integer.parseInt(args[iArg]);
+                        iArg++;
+                    } catch (Exception ex) {
+                        // Too large for an int: treat it as a file name.
                     }
                 }
                 if (iArg == maxArg)

@@ -282,8 +282,14 @@ public class PushApply extends ExpVisitor<Expression,Void>
             // (This is handled differently if either HAS_NONTRIVIAL_PATTERN
             // is set or HAS_NONTRIVIAL_DEFAULT is unset.)
             int i = 0;
-            for (Declaration decl = exp.firstDecl();
-                 i < exp.min_args + exp.opt_args;
+            // A class method has an implicit $this$ declaration before
+            // the real parameters.  It must not be counted as parameter 0,
+            // or the first optional parameter is mistaken for a supplied
+            // argument and gets a spurious boolean companion.
+            Declaration decl = exp.firstDecl();
+            if (decl != null && decl.isThisParameter())
+                decl = decl.nextDecl();
+            for (; decl != null && i < exp.min_args + exp.opt_args;
                  decl = decl.nextDecl(), i++) {
                 if (decl.getFlag(Declaration.IS_SUPPLIED_PARAMETER))
                     decl = decl.nextDecl();

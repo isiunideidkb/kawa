@@ -32,6 +32,14 @@
 (define (symbol? x) :: <boolean>
   (instance? x <gnu.mapping.Symbol>))
 
+;; A location is either the settable box itself or the procedure wrapper
+;; returned by the (location ...) syntax.  Before this predicate existed,
+;; callers had to use procedure? for the wrapper and had no test at all
+;; for a bare Location.
+(define (location? x) :: <boolean>
+  (or (instance? x <gnu.mapping.Location>)
+      (instance? x <gnu.mapping.LocationProc>)))
+
 (define (symbol->string (s::<symbol>)) :: constant-string
   (s:toString))
 

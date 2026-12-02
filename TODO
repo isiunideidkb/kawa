@@ -1,6 +1,22 @@
-修复 ERRATA 上出现的所有错误
+修复 ERRATA 上出现的所有错误 : WIP
 
-给gnu.bytecode 筛查潜在的Bug和问题 以及提高Robustness , strip一些不存在的分支 文件
+然后
+
+终极完善BYTECODE文档的细节 目前第一个内部源代码如何交互的完毕了 但是最终生成组装 是如何交互映射的 也需要详细讲解清楚 例如说
+Scheme到 JVM bytecode psudo-code是什么样子的 怎么具体的初始化 怎么具体的映射 如何用JVM psudo-code 表示一个复杂的Sexp 定义 求值顺序 某些intrinsic的表达 
+以及
+加载器源代码是什么样子的 加载器 如何加载 Sexp 加载到哪里 以什么形式生成 是怎么求值的 名称查找是如何寻找的？ 和Environment机构是如何作用的 上下文是否是Environment拥有的 如果不是那记录在哪里 说出来？等等这类内部的细节
+那些映射类型是什么？怎么使用?
+等等这些更加具体的 源代码也需要看情况补充
+
+就是要最详细 就是每个东西 类机构的生命周期 谁创建 谁销毁 会创建几个？在什么时候创建 都说清楚 以及互相怎么影响怎么作图出来的
+
+这几乎需要你直接看整个的后端 例如 gnu.expr gnu.bytecode 每个文件源代码 不过不要灰心 肯定可以的 就这一个事情
+
+
+然后
+
+给gnu.bytecode 筛查潜在的Bug和问题 以及提高Robustness , strip一些不存在的分支 文件 完善BYTECODE
 
 然后
 
@@ -8,7 +24,7 @@
 
 然后
 
-JINTEROP 选项 在语言内部创建 定义 Java对象 并且绑定到Scheme具名 例如
+JINTEROP 选项 在语言内部创建 定义 Java对象 并且绑定到Scheme具名 例如 主要是编译器前端后端支持
 (jinterop:define-class cls-name [<extends> <Class>] [<impl> <Interface>]
   <fields>
   ...) 默认生成在 gnu.kawa.custom_rt 包下 这个是固定的不能变
@@ -18,6 +34,7 @@ JINTEROP 选项 在语言内部创建 定义 Java对象 并且绑定到Scheme具
 (jinterop:define-interface ...)
 (jinterop:define-anonymous-interface ...)
 
+并且加入对应的tests
 然后
 
 注意 所有的类型 接口声明都在 gnu.kawa.runtime.*.*(class) 这个主类型(代表文件) 内部 并且都是static的

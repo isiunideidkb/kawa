@@ -47,11 +47,20 @@ public abstract class MethodProc extends ProcedureN
             if (i >= argCount && (restType == null || i >= min))
                 break;
             Type argType = i < argCount ? argTypes[i] : restType;
-            int code =  getParameterType(i).isCompatibleWithValue(argType);
+            Type paramType = getParameterType(i);
+            int code = paramType.isCompatibleWithValue(argType);
             if (code < 0) {
                 return -1;
             }
-            else if (code == 0)
+            else if (code == 0
+                     // Treat the null literal as only "possibly" applicable
+                     // to an array parameter.  Passing null where an array
+                     // is expected is legal, but choosing such an overload
+                     // for a literal null is almost always a mistake; this
+                     // lets a competing reference overload win (for example
+                     // String.valueOf(Object) over valueOf(char[])).
+                     || (argType == Type.nullType
+                         && paramType instanceof ArrayType))
                 result = 0;
         }
         return result;

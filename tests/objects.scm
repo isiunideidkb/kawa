@@ -436,4 +436,23 @@
                         ((f (a ::int) #!optional (b ::int 2)) ::int (+ a b)))))
          (list (o:f 1) (o:f 1 3))))
 
+;;; --- explicit supplied-parameter name in a class method ------------
+;; (name default supplied) marks the boolean.  PushApply used to count
+;; the implicit $this$ declaration as parameter zero, so the first
+;; optional parameter was mistaken for a supplied one; the body slot
+;; then held the wrong Method and the class failed to load.  These use
+;; a constant and a non-constant default.
+
+(define-simple-class Supplied ()
+  ((f (a ::int) #!optional (b ::int 2 b?)) ::int
+   (+ a b (if b? 100 0)))
+  ((g (a ::int) #!optional (b ::int (car (list 5)) b?)) ::int
+   (+ a b (if b? 100 0))))
+
+(define supplied (Supplied))
+(check "optional-supplied-flag" '(3 104)
+       (list (supplied:f 1) (supplied:f 1 3)))
+(check "optional-supplied-nontrivial" '(6 104)
+       (list (supplied:g 1) (supplied:g 1 3)))
+
 (finish!)

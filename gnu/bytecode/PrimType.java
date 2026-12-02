@@ -289,6 +289,12 @@ public class PrimType extends Type {
       {
         if (other instanceof ArrayType)
           return -3;
+        // A primitive parameter is never applicable to the null literal.
+        // ObjectType.compare returns -1 for nullType, and swapping that
+        // would make "null is compatible with int" true, which led the
+        // overload resolver to pick valueOf(int) and crash coercing null.
+        if (other == nullType)
+          return -1;
         else
           return swappedCompareResult(other.compare(this));
       }

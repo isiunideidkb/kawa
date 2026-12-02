@@ -40,6 +40,7 @@ XVII.   Documentation completion and the BYTECODE paper (2026-12-01)
   XIX.   Expanded test suite from the manuals (2026-12-01)
    XX.   Final pass: front end, Java interop, ERRATA (2026-12-01)
   XXI.   Optional arguments in class methods (2026-12-02)
+ XXII.   ERRATA repair pass (2026-12-02)
 
 
 I. WHAT THIS TREE IS
@@ -1142,6 +1143,119 @@ XXI. OPTIONAL ARGUMENTS IN CLASS METHODS (2026-12-02)
    that pass's count; the intermediate passes had already corrected the
    running total to 631 before the 11 optional-argument checks were
    added.)
+
+XXII. ERRATA REPAIR PASS (2026-12-02)
+=====================================
+
+This pass worked from ERRATA and the two manuals.  Section 1 of ERRATA
+is the manual-versus-implementation list, section 2 the compile/run-time
+defects met while writing the suite.  Manual-only entries were corrected
+in USER-MANUAL (and the internal register); the remaining compiler and
+runtime entries were fixed, except the two shapes that cannot be given
+sensible semantics from the class path, which now fail with a named
+compile-time error instead of an invalid class file.
+
+Compiler and runtime fixes:
+
+ * gnu/expr/PushApply.java: the loop that adds a boolean companion for
+   an optional parameter started at firstDecl(), which for a class
+   method is the implicit $this$.  $this$ was counted as parameter zero,
+   so the first real parameter (already at index min_args) was marked
+   IS_SUPPLIED_PARAMETER and acquired a spurious boolean; the class
+   later failed with ClassFormatError.  The loop now starts after
+   $this$.  This was the hidden cause of ERRATA 2.7, and it also
+   affected the implicit form for a non-constant default.
+
+ * gnu/expr/LambdaExp.java: getMainMethod() returns the second-to-last
+   method for HAS_NONTRIVIAL_DEFAULT, which is correct for the
+   CallContext check method (it passes the declared parameters and lets
+   that stub supply the boolean).  The class path used the same method
+   as the body slot, but compileAsMethod writes the body into the last
+   method.  New getBodyMethod() returns the last method;
+   ClassExp.compileMembers uses it.  addMethodFor now detects an
+   explicit supplied parameter from the declarations rather than the
+   lambda flag, because a class is declared before PushApply visits its
+   children.  The non-constant-default prologue moved into
+   compileDefaultArgs(), called by compileAsMethod and by
+   ClassExp.compileMembers.  compileClassMethodStubs no longer bails out
+   for HAS_NONTRIVIAL_DEFAULT; its forwarding loop already models that
+   layout.  ERRATA 2.7 now works for constant and non-constant defaults.
+
+ * gnu/expr/PrimProcedure.java: isApplicable accepts the exact explicit
+   array shape for a Java5 VARARGS parameter, compileRestArg passes such
+   an array through, and the null-literal rule below is kept separate.
+   (java.lang.ProcessBuilder stringArray) now selects
+   ProcessBuilder(String...) and calls it; tests/cli.scm can keep its
+   List<String> workaround, which remains valid.  ERRATA 2.3.
+
+ * gnu/bytecode/PrimType.java, gnu/mapping/MethodProc.java,
+   gnu/expr/PrimProcedure.java: PrimType.compare(nullType) used to
+   return 1 after swapping ObjectType.compare's -1, making int, boolean
+   and char "definitely applicable" to #!null.  string valueOf then
+   chose valueOf(int) and LangPrimType.coerceFromObject dereferenced the
+   null.  Primitive parameters now reject the null literal, and an array
+   parameter is downgraded to "possibly applicable", so
+   (java.lang.String:valueOf #!null) selects valueOf(Object) and returns
+   "null".  Assigning #!null to an array variable is unaffected; only
+   overload selection changed.  ERRATA 2.4.
+
+ * gnu/expr/ClassExp.java: an object literal with a required-argument
+   *init* used to get a second, never-compiled no-argument constructor
+   (ClassFormatError).  declareParts now reports "an object literal
+   *init* method cannot take required arguments; use #!optional
+   defaults" and lets a valid default constructor be generated.  An
+   #!optional *init* with defaults works, because it produces a
+   no-argument forwarding stub.  ERRATA 2.5.
+
+ * gnu/expr/ClassExp.java: a class method with #!key used to be emitted
+   without the CallContext-based keyword dispatch, so its body fell off
+   the end (VerifyError).  declareParts now reports "#!key is not
+   supported in a class method; write explicit arities with #!optional".
+   ERRATA 2.2.  Implementing keyword dispatch for the class path needs
+   the check-method machinery, which is a larger change than this pass.
+
+ * kawa/repl.java: --script now also accepts the spaced form
+   "--script N file" when a decimal N is followed by a file argument.
+   A lone "--script 3" keeps its old meaning (3 is the file name), so
+   the change is backward compatible.  ERRATA 1.9.
+
+Library and default-environment fixes:
+
+ * kawa/lib/kawa/base.scm: set-field! and set-static-field! were only
+   exported by (kawa reflect), although USER-MANUAL 14.1 listed them
+   beside field and static-field.  They are now define-alias bindings of
+   the SlotSet procedure constants in (kawa base).  ERRATA 1.2.
+
+ * kawa/lib/misc.scm, kawa/lib/kawa/base.scm: new location? predicate,
+   true for a gnu.mapping.Location and for the LocationProc returned by
+   (location ...), exported from (kawa base).  ERRATA 1.8.
+
+Manual changes:
+
+ * USER-MANUAL 3.2/3.4: both --script spellings.
+ * USER-MANUAL 11.2: location? exists; no longer "use procedure?".
+ * USER-MANUAL 13.2: an explicit supplied parameter now works; the
+   remaining limits are a default that refers to a field and #!optional
+   in a constructor with a lexical link; #!key is a compile-time error.
+ * USER-MANUAL 13.4: a required-argument *init* is rejected; #!optional
+   defaults work.
+ * USER-MANUAL 14.1: set-field!/set-static-field! need no import.
+ * USER-MANUAL 14.2/14.3: explicit arrays for varargs; null-literal
+   overload selection.
+ * USER-MANUAL 21.3, INTERNAL-MANUAL chapter 22, tests/README.md:
+   counts are now 83 core, 59 objects, 90 libs, 79 manual, 89 syntax,
+   106 data, 50 java, 40 reader, 15 meta, 25 cli, 12 load, 5 compiled,
+   1 smoke command = 654 checks.  tests/objects.scm gains the two
+   supplied-parameter checks; tests/java.scm the default set-field!,
+   explicit varargs array and null-overload checks; tests/manual.scm the
+   location? check; tests/cli.scm the spaced --script and the two
+   diagnostic sources.
+ * INTERNAL-MANUAL 18.3: B-27 through B-33 record the fixes above;
+   22.3 names the new failures the suite catches.
+
+ * Verification: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ant and ant test
+   were rerun.  Every group passes, 0 failures, total 654 checks.
+   ERRATA records the status of each original entry.
 
 -- end of CHANGELOG --
 

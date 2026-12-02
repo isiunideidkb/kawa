@@ -84,7 +84,7 @@
         input-port-prompter input-port-read-state
         instance? integer-length
         invoke invoke-static invoke-special istring?
-        lazy load load-relative location logop logtest
+        lazy load load-relative location location? logop logtest
         logand logior logxor lognot logcount
         keyword? keyword->string string->keyword
         sinh cosh tanh asinh acosh atanh
@@ -111,7 +111,7 @@
         provide
         quote
         read-error? report-syntax-error require
-        setter synchronized
+        set-field! set-static-field! setter synchronized
         process-command-line-assignments rename-file system-tmpdir
         process-exit-wait process-exit-ok?
         ->pathname system
@@ -292,6 +292,13 @@
 (define-alias command-line-arguments
   gnu.expr.ApplicationMainSupport:commandLineArguments)
 (define-alias run-process gnu.kawa.functions.RunProcess:instance)
+
+;; The field-setting procedures were only exported by (kawa reflect),
+;; so the default environment reported "no declaration seen" for them
+;; although USER-MANUAL 14.1 lists them in the same table as field and
+;; static-field.  Alias the two Procedure constants into the base module.
+(define-alias set-field! gnu.kawa.reflect.SlotSet:setField)
+(define-alias set-static-field! gnu.kawa.reflect.SlotSet:setStaticField)
 
 (define-alias input-prompt1 gnu.kawa.io.CheckConsole:prompt1)
 (define-alias input-prompt2 gnu.kawa.io.CheckConsole:prompt2)

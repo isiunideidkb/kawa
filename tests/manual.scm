@@ -270,4 +270,11 @@
 (check "manual-environment-variables" #t
        (pair? (get-environment-variables)))
 
+;;; --- 11.2 locations have a predicate ------------------------------
+(define manual-loc-var 1)
+(check "manual-location-predicate" '(#f #t #f)
+       (list (location? manual-loc-var)
+             (location? (location manual-loc-var))
+             (location? (lambda (x) x))))
+
 (finish!)

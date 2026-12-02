@@ -4,12 +4,15 @@ KAWA-SCHEME-ONLY -- ERRATA
 This file records the places where USER-MANUAL.txt (revision 2026-12-01)
 and INTERNAL-MANUAL.txt do not match what the built tree actually does,
 and the compile or run-time errors met while writing tests against those
-manuals.  The manuals are not edited here; they are the reference, and
-this file is the exception list.  One item below, 2.1 (#!optional in a
-class method), was fixed in the compiler in a later pass and is retained
-as the record of the defect, marked FIXED; the corresponding USER-MANUAL
-13.2 text was updated.  No other item below was fixed; the compiler and
-runtime are unchanged for them.
+manuals.  It began as an exception list while the manuals were the
+reference.  The ERRATA repair pass (2026-12-02) then changed both sides:
+the manual-only entries (1.1, 1.3-1.7, 1.10-1.13) now state the
+implemented behaviour, and the compiler/runtime entries were fixed
+where a correct fix existed.  Each entry below carries a Status line.
+Two limits remain deliberate diagnostics rather than silent invalid
+class files: a required-argument *init* on an object literal (2.5) and
+#!key in a class method (2.2).  Their manual text and compile-time
+messages describe the limit.
 
 Method: every entry was reproduced with the tree built from this source
 with JDK 21 (java-21-openjdk), using
@@ -50,6 +53,10 @@ behaviour in tests/data.scm.
      Class:       MANUAL (14.1/14.2).  The initialiser reading is
                   consistent with Kawa's (Type[] a b c) syntax; the
                   manual's comment "; new int[10]" is wrong.
+     Status:      RESOLVED IN MANUAL.  USER-MANUAL 14.1/14.2 now says
+                  (Type[] length: n) is the size form and (int[] 10) is a
+                  one-element initialiser.  No compiler change: both are
+                  legitimate Kawa syntax.
 
 1.2  set-field! and set-static-field! are not bound
      Manual:      USER-MANUAL 14.1 table (explicit procedures for
@@ -60,7 +67,11 @@ behaviour in tests/data.scm.
                   an unbound-location error at run time.
                   Working forms: (set! obj:f v), (set! Class:f v), and
                   plain Scheme set! through the property syntax.
-     Class:       MANUAL (14.1).
+     Class:       MANUAL (14.1) / missing library binding.
+     Status:      FIXED.  kawa/lib/kawa/base.scm aliases the SlotSet
+                  procedure constants, so set-field! and set-static-field!
+                  are in the default environment.  Regression:
+                  java-set-field-default in tests/java.scm.
 
 1.3  primitive-array-set/get/length call forms
      Manual:      USER-MANUAL 14.1/14.2:
@@ -81,6 +92,8 @@ behaviour in tests/data.scm.
                   commented-out function definitions above them show the
                   intended constructor shape.
      Class:       MANUAL (14.1/14.2).
+     Status:      RESOLVED IN MANUAL.  14.1/14.2 now show the
+                  element-type macro forms used by the tests.
 
 1.4  arr[i] bracket shorthand
      Manual:      USER-MANUAL 14.1 lists "array access arr[i]" as the
@@ -91,6 +104,8 @@ behaviour in tests/data.scm.
                   sections contradict each other; 4.7 is the correct one.
                   Use (a 0) or primitive-array-get.
      Class:       MANUAL (internal contradiction; 14.1 is stale).
+     Status:      RESOLVED IN MANUAL.  14.1 now lists (arr i), and 4.7 is
+                  the only statement about arr[i].
 
 1.5  (Class:instanceof? expr)
      Manual:      USER-MANUAL 14.1 lists it as the type-test shorthand;
@@ -100,6 +115,8 @@ behaviour in tests/data.scm.
                   "no slot `instanceof?' in java.lang.String" and raises
                   at run time.  (instance? x Class) works.
      Class:       MANUAL (internal contradiction; 4.6 is correct).
+     Status:      RESOLVED IN MANUAL.  4.6 marks the form unavailable and
+                  points to (instance? x Class).
 
 1.6  (Class:<>) is present
      Manual:      USER-MANUAL 4.6: "(Class:<>) the type object — not
@@ -109,6 +126,8 @@ behaviour in tests/data.scm.
                   "Type java.lang.String").  It is deprecated syntax but
                   it is present.
      Class:       MANUAL (4.6 is stale on this row).
+     Status:      RESOLVED IN MANUAL.  4.6 now says "present but
+                  deprecated".
 
 1.7  expr:.length
      Manual:      USER-MANUAL 4.6: "expr:length array length; also
@@ -118,6 +137,7 @@ behaviour in tests/data.scm.
                   "no part '.length' in [I@...".  There is no .length
                   member spelling for Scheme arrays.
      Class:       MANUAL (4.6).
+     Status:      RESOLVED IN MANUAL.  4.6 says a:length, not a:.length.
 
 1.8  location? is not bound
      Manual:      USER-MANUAL 11.2: "(location? x) tests".
@@ -130,6 +150,10 @@ behaviour in tests/data.scm.
                   (location var) itself works, and the location is a
                   procedure; (procedure? loc) is the available test.
      Class:       MANUAL (11.2) / missing library binding.
+     Status:      FIXED.  kawa/lib/misc.scm defines location? for
+                  gnu.mapping.Location and LocationProc; kawa base exports
+                  it.  Regression: manual-location-predicate in
+                  tests/manual.scm.
 
 1.9  --script takes the line count attached, not spaced
      Manual:      USER-MANUAL 3.2: "--script [N] <file> read a file
@@ -141,6 +165,10 @@ behaviour in tests/data.scm.
                   "Cannot read file .../1 (No such file or directory)".
                   A bare "--script file" skips no lines.
      Class:       MANUAL (3.2; the spaced form is not implemented).
+     Status:      FIXED.  kawa.repl consumes a decimal next argument as
+                  the count when a file argument follows; a lone
+                  "--script 3" keeps its filename meaning.  Regression:
+                  cli-script-spaced-* in tests/cli.scm.
 
 1.10 Bad-option exit status is 255, not 1
      Manual:      USER-MANUAL 3.5: bad option exits with status 1.
@@ -151,6 +179,8 @@ behaviour in tests/data.scm.
                   the exact value.
      Class:       MANUAL (3.5) or an implementation choice; recorded as
                   a mismatch.
+     Status:      RESOLVED IN MANUAL.  3.5 now says 255 and explains that
+                  it is what a POSIX shell reports for System.exit(-1).
 
 1.11 #R#(...) rank array literal is not accepted
      Manual:      USER-MANUAL 4.5 table: "#R#( ... ) multi-dimensional
@@ -162,6 +192,8 @@ behaviour in tests/data.scm.
                   #2a((1 2) (3 4)) works and is what tests/syntax.scm and
                   tests/data.scm use.
      Class:       MANUAL (4.5 contradicts 10.4).
+     Status:      RESOLVED IN MANUAL.  4.5 lists #2a(...) as the rank
+                  array literal; 10.4 says #2#(...) is a back-reference.
 
 1.12 The (define-namespace foo) example
      Manual:      USER-MANUAL 7.2 shows "(define-namespace foo)" as a
@@ -173,6 +205,8 @@ behaviour in tests/data.scm.
                   after which foo:parseInt etc. work; that is the form
                   used in tests/syntax.scm.
      Class:       MANUAL (7.2 gives an incomplete example).
+     Status:      RESOLVED IN MANUAL.  7.2 requires a value and shows the
+                  class: form.
 
 1.13 Class methods with #!optional / #!key
      Manual:      USER-MANUAL 13.2 used to document this as a defect:
@@ -186,7 +220,10 @@ behaviour in tests/data.scm.
                   with #!rest, and are asserted in tests/objects.scm.
                   #!key is still broken; see 2.2 for the exact failure
                   and the manual text that records it.
-     Class:       COMPILER (2.1 FIXED, 2.2 open).
+     Class:       COMPILER (2.1 FIXED).
+     Status:      #!optional is fixed; #!key is now rejected with a
+                  compile-time diagnostic instead of an invalid class
+                  (2.2).
 
 
 2. COMPILE / RUN-TIME ERRORS MET WHILE WRITING THE TESTS
@@ -232,7 +269,10 @@ behaviour in tests/data.scm.
               supplied arity, a non-constant default, static, #!rest,
               #!optional with #!rest, too-few-arguments, an optional
               constructor, define-class, and an object literal.
-     Status:  FIXED; USER-MANUAL 13.2 updated accordingly.
+     Status:  FIXED; USER-MANUAL 13.2 updated accordingly.  The supplied-
+              parameter layout that 2.1 deliberately left alone is fixed
+              in 2.7/B-27, which separates getBodyMethod from
+              getMainMethod.
 
 2.2  #!key in a define-simple-class method
      Repro:
@@ -248,6 +288,13 @@ behaviour in tests/data.scm.
               missing from the generated class).  Both are the same
               defect class.
      Action:  not used in any success test.
+     Status:  DIAGNOSED, NOT IMPLEMENTED.  Keyword dispatch needs the
+              CallContext-based check method, which the class path does
+              not generate; compiling the method without it produced
+              bytecode that fell off the end.  ClassExp.declareParts now
+              reports "#!key is not supported in a class method; write
+              explicit arities with #!optional" at compile time.
+              Regression: cli-key-* in tests/cli.scm.
 
 2.3  Varargs constructor with an array argument
      Repro:
@@ -265,6 +312,10 @@ behaviour in tests/data.scm.
      Workaround: build a java.util.ArrayList of java.lang.String values
               and call ProcessBuilder(List).  tests/cli.scm does this and
               spawns real kawa.repl child processes.
+     Status:  FIXED.  PrimProcedure.isApplicable accepts the explicit
+              array shape, compileRestArg passes it through, and the
+              runtime conversion is unchanged.  Regression:
+              java-varargs-explicit-array in tests/java.scm.
 
 2.4  Passing #!null to an overloaded Java method
      Repro:
@@ -281,6 +332,12 @@ behaviour in tests/data.scm.
               a user class in tests/java.scm.)
      Action:  not asserted; tests pass #!null only where the target type
               is java.lang.Object.
+     Status:  FIXED.  PrimType.compare rejects the null literal for a
+              primitive parameter, and MethodProc/PrimProcedure treat an
+              array parameter as only possibly applicable, so
+              (java.lang.String:valueOf #!null) selects valueOf(Object)
+              and returns "null".  Regression: java-null-overload in
+              tests/java.scm.
 
 2.5  Object literal with a parameterized *init*
      Repro:
@@ -304,6 +361,12 @@ behaviour in tests/data.scm.
               constructors with parameters (including #!optional) work.
      Action:  not used in any success test; an object literal uses a
               no-argument *init* or an ordinary method.
+     Status:  DIAGNOSED.  A required-argument *init* is reported at
+              compile time ("an object literal *init* method cannot take
+              required arguments; use #!optional defaults") and the class
+              still gets a valid no-argument constructor.  An #!optional
+              *init* with defaults works and is exercised by the edge
+              probe.  Regressions: cli-object-init-* in tests/cli.scm.
 
 2.6  Test-authoring mistakes (ordinary errata, no tree defect)
      These were errors in early drafts; the final tests use the correct
@@ -356,6 +419,16 @@ behaviour in tests/data.scm.
               supplied flag must write explicit arities.  USER-MANUAL
               13.2 records the limit.  A plain function with this form
               works ((define (g a #!optional (b 2 b?)) ...)).
+     Status:  FIXED.  Two defects: PushApply counted the implicit $this$
+              as parameter zero, and getMainMethod (second-to-last) was
+              used as the body slot (compileAsMethod writes the last).
+              PushApply now starts after $this$; getBodyMethod returns the
+              last method and ClassExp.compileMembers uses it, while
+              getMainMethod keeps its check-method role.  A non-constant
+              default in a class method is evaluated by the shared
+              compileDefaultArgs.  USER-MANUAL 13.2 now states this form
+              works.  Regressions: optional-supplied-flag and
+              optional-supplied-nontrivial in tests/objects.scm.
 
 
 3. DOCUMENTATION NOTES (not behaviour)
@@ -367,24 +440,30 @@ behaviour in tests/data.scm.
     JAVA_HOME=/usr/lib/jvm/java-21-openjdk ant test:
 
       test-core       83      test-syntax     89
-      test-objects    57      test-data      106
-      test-java       47      test-manual     78
+      test-objects    59      test-data      106
+      test-java       50      test-manual     79
       test-reader     40      test-libs       90
-      test-meta       15      test-cli        19
+      test-meta       15      test-cli        25
       test-load       12      test-smoke       1
       test-compile     5
 
-    Total: 642 checks.  USER-MANUAL 21.3, INTERNAL-MANUAL chapter 22, and
-    tests/README.md all carry these numbers, including the test-meta
-    group (tests/meta.scm, 15 checks, the meta-circular evaluator) and
-    the 11 optional/rest-argument class-method checks added to
-    tests/objects.scm when 2.1 was fixed (46 -> 57).
+    Total: 654 checks.  USER-MANUAL 21.3, INTERNAL-MANUAL chapter 22, and
+    tests/README.md all carry these numbers.  The ERRATA repair pass
+    added 2 objects checks (explicit supplied parameter, constant and
+    non-constant default), 3 java checks (default set-field!, explicit
+    array for a varargs constructor, null overload), 1 manual check
+    (location?), and 6 cli checks (spaced --script, the two diagnostic
+    sources), changing 642 -> 654.
 
-3.2 tests/README.md was rewritten during this pass; its "manual claims
-    this tree does not support" list now points here instead of repeating
-    the entries.  The manuals were not edited for any section-1/2 item;
-    the only manual change made over this whole pass is the check-count
-    refresh in section 3.1.
+3.2 tests/README.md was rewritten during the earlier pass; its "manual
+    claims this tree does not support" list points here instead of
+    repeating the entries.  The ERRATA repair pass edited the manuals on
+    both sides: the manual-only entries in section 1 now state the
+    implemented behaviour, and 3.2/3.5/11.2/13.2/13.4/14.1/14.3 were
+    updated for the fixes and the two deliberate diagnostics.
+
+3.4 The register entries for this pass are INTERNAL-MANUAL B-27 through
+    B-33.  No TODO item was changed; TODO remains the later plan.
 
 3.3 The two class-reader limits B-23 and B-24 (USER-MANUAL 22.3-22.4)
     are now asserted in tests/reader.scm as documented behaviour: a

@@ -1491,7 +1491,10 @@ B-16). It also fixed a race between name allocation and registration in the new 
 B-07, B-08, B-09 and B-10 stay open because each needs a semantic decision, not a patch. The final
 documentation pass (this revision) adds B-23, B-24, B-25 and B-26: all four were visible in the
 source (and in tests/reader.scm for the first two), but the earlier manuals asserted the intended
-contract, not the implemented behaviour.
+contract, not the implemented behaviour. The ERRATA repair pass (2026-12-02) adds B-27 through
+B-33: the supplied-parameter class-method layout, the $this$ skew in PushApply, explicit arrays
+for varargs, null-literal overload selection, the remaining object/class-method diagnostics, and
+the missing default bindings for set-field! and location?.
 
 ID    Location                                  Severity  Status         Analysis and fix
 -----+------------------------------------------+----------+---------------+-----------------------------------------
@@ -1521,6 +1524,13 @@ B-23  gnu.bytecode.ClassFileInput.register      medium    open (design)  registe
 B-24  gnu.bytecode.ClassFileInput.parse / Type.getType  low       open (design)  A raw parse builds a fresh ClassType and fills it, but never registers it. While its field and method descriptors are read, a descriptor that names the class itself (for example a method returning Lgnu/bytecode/ClassType;) calls Type.getType, which creates and registers an empty ClassType under the class's own name. The registry is left holding that empty description, not the fully parsed one. The parser cannot simply register the real type: raw parsing is documented as side-effect-free, and callers may rely on that. The fix is to keep descriptor parsing from publishing a placeholder for the type under construction (a temporary "being parsed" guard), or to install the real type only in the policy path and remove/repair the placeholder there. This is a registry-cleanliness defect, not a wrong parse of this file.
 B-25  gnu.math.Complex.toInexact                medium    open           toInexact() returns this when isExact() is true, so an exact complex never becomes a DComplex. (inexact? (exact->inexact 1+2i)) is #f, while an inexact real converts normally. The fix is to return new DComplex(re().doubleValue(), im().doubleValue()) for the exact case too, and to add a test that checks both the class and the inexact? predicate. This is a numeric-tower contract defect, not a reader issue.
 B-26  gnu.bytecode.ClassType.setClassfileVersion(int,int)  low       open           The two-argument setter packs (major & 0xFFFF) * 0x10000 + (minor * 0xFFFF), so a non-zero minor is multiplied by 65535 instead of stored in the low 16 bits. minor = 0 happens to work, which is why the default path is unaffected; in-tree callers use the one-int setter, and the two-arg form has no production caller. Fix: (major << 16) | (minor & 0xFFFF), plus a test with a non-zero minor. This is an API-contract defect; the writer only reads the getters.
+B-27  gnu.expr.LambdaExp/ClassExp body method   high      fixed          After an explicit supplied-parameter name, getMainMethod returned the second-to-last method while compileAsMethod wrote the body into the last one. The class path used getMainMethod, so the stub forwarded to one method and the body was compiled into another; the JVM rejected the class with ClassFormatError. A new getBodyMethod returns the last method (the body) and ClassExp.compileMembers uses it; getMainMethod keeps its other role as the entry point for the CallContext check method. Regression: optional-supplied-flag and optional-supplied-nontrivial in tests/objects.scm (ERRATA 2.7).
+B-28  gnu.expr.PushApply supplied defaults    high      fixed          The loop that adds a boolean companion for an optional parameter counted the implicit $this$ declaration as parameter zero. In a class method, the first real parameter (already at index min_args) was then marked IS_SUPPLIED_PARAMETER, and a spurious boolean was inserted; the class later failed with ClassFormatError. The loop now starts after $this$. Regression: the same two objects.scm checks.
+B-29  gnu.expr.PrimProcedure varargs arrays  medium    fixed          A Java5 VARARGS parameter is matched element by element, so an explicit String[] argument did not match ProcessBuilder(String...) and the call failed with WrongArguments. isApplicable now accepts the exact array shape, compileRestArg passes such an array through, and the null-array rule below is kept separate. Regression: java-varargs-explicit-array in tests/java.scm (ERRATA 2.3).
+B-30  gnu.bytecode.PrimType null overloads   medium    fixed          PrimType.compare(nullType) returned 1 after swapping ObjectType.compare's -1, so a null literal looked definitely applicable to int, boolean and char; string valueOf selected a primitive overload and LangPrimType.coerceFromObject dereferenced null. Primitive parameters now reject the null literal, and an array parameter is treated as only possibly applicable (MethodProc/PrimProcedure), so the reference overload wins. Regression: java-null-overload in tests/java.scm (ERRATA 2.4).
+B-31  ObjectExp / class method #!key        medium    fixed          An object literal with a required-argument *init* got a synthesized no-argument constructor with no Code attribute (ClassFormatError). A class method with #!key emitted a method whose bytecode fell off the end (VerifyError). Both are now ordinary compile-time errors naming the limitation; #!optional *init* parameters still work because they generate a no-argument forwarding stub. Regressions: cli-object-init-* and cli-key-* in tests/cli.scm (ERRATA 2.2/2.5).
+B-32  kawa.lib.kawa.base bindings            low       fixed          set-field! and set-static-field! were exported only by (kawa reflect), so the default environment reported no declaration for the two names listed in USER-MANUAL 14.1. They are now aliases in (kawa base). location? is defined in kawa/lib/misc.scm for both gnu.mapping.Location and LocationProc. Regressions: java-set-field-default, manual-location-predicate (ERRATA 1.2/1.8).
+B-33  kawa.repl --script parsing             low       fixed          The option took the line count only when attached (--script3), so the spaced --script 3 file form named the file "3". A decimal next argument is now consumed as the count when a file argument follows; a lone --script 3 keeps its old filename meaning. Regression: cli-script-spaced-* in tests/cli.scm (ERRATA 1.9).
 
 18.4 Cross-cutting findings
 
@@ -1965,7 +1975,7 @@ and a test subject, not the compiler's import mechanism.
 The tree carries a Scheme test suite under tests/, run by build.xml through the built kawa.repl. It
 is the only executable check on the emitted bytes: each test file is compiled, so every branch,
 exception table and frame must survive the JVM verifier before a single ok line prints. The counts
-below are from the clean run used for this revision (ant test, JDK 21, 2026-12-01).
+below are from the clean run used for this revision (ant test, JDK 21, 2026-12-02).
 
 22.1 Files
 
@@ -1973,19 +1983,19 @@ File                Checks  Covers
 -------------------+--------+-----------------------------------------
 harness.scm         —       check, check-true, check-error, finish!, tc-same?
 core.scm            83      numbers, strings, lists, vectors, control, records, parameters, ports, promises, continuations, eval, locations
-objects.scm         57      define-simple-class: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments, try-finally, arrays, anonymous classes, enums
+objects.scm         59      define-simple-class: constructors, fields, static members, inheritance, interfaces, overloads, optional/rest arguments, try-finally, arrays, anonymous classes, enums
 libs.scm            90      kawa/lib and SRFI surfaces: lists, strings, vectors, bytevectors, SRFI 1/13/69, regex, ports, format
-manual.scm          78      executable examples of user-manual forms, section by section
+manual.scm          79      executable examples of user-manual forms, section by section
 syntax.scm          89      lexical syntax and datum forms, macros, argument lists, import sets and libraries
 data.scm            106     numbers, bitwise operations, characters, strings, lists, vectors, uniform vectors, arrays, streams, (rnrs hashtables)
-java.scm            47      Java interoperability: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null
+java.scm            50      Java interoperability: static members, constructors, varargs, primitive and object arrays, casts, exceptions, null
 reader.scm          40      ClassFileInput: policy on/off, raw parsing, platform names, collisions, malformed input
 meta.scm            15      a meta-circular evaluator self-hosted in Scheme (mc-eval), independent of the host eval
 project/ (5 files)  12      a multi-file project loaded with (load ...) in dependency order: helpers, queue, matrix library, entry point
 compile/Hello.scm   5       compiled to a .class file, then loaded and run as a class
 
-Total: 622 checks across the groups shown above (harness excluded); test-cli adds a further 19,
-and test-smoke adds one, for a full-suite total of 642.
+Total: 628 checks across the groups shown above (harness excluded); test-cli adds a further 25,
+and test-smoke adds one, for a full-suite total of 654.
 
 The harness compares numbers by value and exactness, not with equal?. equal? on inexact numbers
 reaches Double.equals, which distinguishes java.lang.Double from gnu.math.DFloNum; a correct program
@@ -2031,6 +2041,12 @@ without loading them.
 6. The compiled array check expected 6; the program sums i*2 for i in 0..3, which is 12.
 7. The offset-0 frame bug in 20.6, found by the first run of test-libs through
    std_syntax.syntaxSource.
+8. The supplied-parameter class-method layout (B-27/B-28): the class failed with ClassFormatError
+   before the body and forwarding stubs agreed on one Method.
+9. Explicit arrays for Java varargs (B-29) and null-literal overload selection (B-30): the first
+   could not call ProcessBuilder(String...), the second crashed in valueOf(int).
+10. The object-literal *init* and class-method #!key shapes (B-31) now fail with a message instead
+    of an invalid class file.
 
 22.4 Warnings, and why they are not failures
 

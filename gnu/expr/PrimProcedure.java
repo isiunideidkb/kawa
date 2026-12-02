@@ -131,6 +131,41 @@ public class PrimProcedure extends MethodProc {
     public int isApplicable(Type[] argTypes, Type restType) {
         int app = super.isApplicable(argTypes, restType);
     int nargs = argTypes.length;
+    if (app > 0 && restType == null) {
+        // The null literal is only "possibly" applicable to an array
+        // parameter (see MethodProc.isApplicable).  getParameterType
+        // returns the component type for the variadic slot, so the
+        // declared parameter list is checked for the last position too.
+        for (int i = 0; i < nargs; i++) {
+            if (argTypes[i] == Type.nullType) {
+                Type ptype = getParameterType(i);
+                if (! (ptype instanceof ArrayType)) {
+                    int j = i - (takesTarget() ? 1 : 0);
+                    if (j >= 0 && j < this.argTypes.length)
+                        ptype = this.argTypes[j];
+                }
+                if (ptype instanceof ArrayType) {
+                    app = 0;
+                    break;
+                }
+            }
+        }
+    }
+    // A Java5-style VARARGS method also accepts an explicit array as its
+    // last argument, exactly as the JVM does.  Without this, a call such
+    // as (new ProcessBuilder stringArray) failed to resolve, because the
+    // variadic slot was matched element-by-element only.
+    if (app == -1 && method != null && restType == null
+        && (method.getModifiers() & Access.VARARGS) != 0
+        && nargs > 0 && argTypes[nargs-1] instanceof ArrayType) {
+        Type[] ptypes = method.getParameterTypes();
+        int nparams = ptypes.length;
+        int target = takesTarget() ? 1 : 0;
+        if (nparams > 0 && nargs == nparams + target
+            && ptypes[nparams-1] instanceof ArrayType
+            && ptypes[nparams-1].isCompatibleWithValue(argTypes[nargs-1]) >= 0)
+            return 1;
+    }
     if (explicitArrayAsVarArgsAllowed
         && app == -1 && method != null && restType == null
         && (method.getModifiers() & Access.VARARGS) != 0
@@ -548,6 +583,20 @@ public class PrimProcedure extends MethodProc {
             return;
         }
                 
+        // A single argument whose static type is already the variadic
+        // array can be passed through unchanged.  This is the explicit
+        // array form of a Java varargs call, and is how the JVM itself
+        // interprets (new ProcessBuilder stringArray).
+        if (arg_type instanceof ArrayType && exp.firstSpliceArg < 0
+            && args.length - (startArg+i) == 1) {
+            Type actual = args[startArg+i].getType();
+            if (actual instanceof ArrayType
+                && arg_type.isCompatibleWithValue(actual) >= 0) {
+                args[startArg+i].compileWithPosition
+                    (comp, Target.pushValue(arg_type));
+                return;
+            }
+        }
         Type el_type = arg_type instanceof ArrayType
             ? ((ArrayType) arg_type).getComponentType()
             : Type.objectType;

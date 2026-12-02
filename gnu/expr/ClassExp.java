@@ -364,6 +364,32 @@ public class ClassExp extends LambdaExp
                 if (compiledType instanceof PairClassType)
                     comp.error('e',
                         "'*init*' methods only supported for simple classes");
+                if (this instanceof ObjectExp && child.min_args > 0) {
+                    // An object literal has no place to put constructor
+                    // arguments, so it can only call a no-argument routine.
+                    // Report that instead of emitting a second, empty
+                    // <init>() Method with no Code attribute (which made
+                    // the JVM reject the anonymous class with
+                    // ClassFormatError).  #!optional parameters still work:
+                    // they produce a no-argument forwarding method.
+                    comp.error('e',
+                        "an object literal *init* method cannot take required arguments; use #!optional defaults",
+                        child);
+                    // Let compileMembers generate a usable default
+                    // constructor so the failure stays a diagnostic and
+                    // never an invalid class file.
+                    explicitInit = false;
+                }
+            }
+            if (child.isClassMethod()
+                && child.keywords != null && child.keywords.length > 0) {
+                // Keyword dispatch needs the CallContext-based check
+                // method, which the class path does not build.  The old
+                // code emitted a method whose bytecode fell off the end
+                // (VerifyError) instead of reporting the limitation.
+                comp.error('e',
+                    "#!key is not supported in a class method; write explicit arities with #!optional",
+                    child);
             }
             // Setting child.outer isn't normally needed.  The exception is
             // if we're called from object.rewriteClassDef and there is some
@@ -519,7 +545,7 @@ public class ClassExp extends LambdaExp
                 int saveLine = comp.getLineNumber();
                 int saveColumn = comp.getColumnNumber();
                 comp.setLine(child);
-                comp.method = child.getMainMethod();
+                comp.method = child.getBodyMethod();
                 //comp.curClass = comp.method.getDeclaringClass();
                 Declaration childDecl = child.nameDecl;
                 if (childDecl != null)
@@ -561,6 +587,7 @@ public class ClassExp extends LambdaExp
                     else if (calledInit != instanceType)
                         ((ApplyExp) bodyFirst).setFlag(ApplyExp.IS_SUPER_INIT);
                 }
+                child.compileDefaultArgs(comp);
                 child.enterFunction(comp);
                 child.compileBody(comp);
 

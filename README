@@ -1,0 +1,20 @@
+Vibed fork of Kawa
+See: https://www.gnu.org/software/kawa/index.html
+
+This fork makes the following changes to the project:
+
+    Trimmed a large amount of code
+  
+    Fixed outdated code so that the compiler itself can run on JDK 21
+
+    Added more tests (see the ERRATA file) and fixed some compiler bugs
+
+    Replaced gnu.bytecode with an ASM emitter
+
+    New versions of the user manual, internal manual, and bytecode-generation internal manual
+
+At least for my part, I will no longer be doing high-intensity maintenance.
+
+The project contains a large amount of erroneous abstraction/over-engineering and meaningless coupling between structures, and it lacks internal documentation, making maintenance and adding new features extremely difficult.
+Due to the limitations of its era and inadequate maintenance, at least for now, this will be a maintenance/trimming branch and will not update new projects; the original code structure has become so chaotic that it can no longer support adding new features.
+

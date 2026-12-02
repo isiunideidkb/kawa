@@ -198,4 +198,28 @@
 (check "java-script-engine-eval" 3
        (invoke script-engine 'eval "(+ 1 2)"))
 
+;;; --- 14.1: set-field! is in the default environment ----------------
+;; It used to be exported only by (kawa reflect), so the reference was
+;; unbound unless imported.
+(define-simple-class Settable ()
+  (x ::int init: 0))
+
+(check "java-set-field-default" 42
+       (let ((o (Settable)))
+         (set-field! o 'x 42)
+         o:x))
+
+;;; --- 14.1: an explicit array for a Java varargs constructor --------
+;; ProcessBuilder has ProcessBuilder(String...) and (List<String>).
+;; The JVM accepts a String[] for the variadic parameter directly.
+(define pb-args (java.lang.String[] "echo" "hi"))
+(check-true "java-varargs-explicit-array"
+            (instance? (java.lang.ProcessBuilder pb-args)
+                       java.lang.ProcessBuilder))
+
+;;; --- 14.1/14.3: a null literal must not pick a primitive overload --
+;; String.valueOf has int, boolean, char, Object, char[] and more.
+(check "java-null-overload" "null"
+       (java.lang.String:valueOf #!null))
+
 (finish!)

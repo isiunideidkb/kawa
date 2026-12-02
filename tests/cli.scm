@@ -29,9 +29,9 @@
     (invoke out 'toByteArray)))
 
 ;; Start java -cp CP CLASS ARGS..., wait, and return (code stdout stderr).
-;; The command list is an ArrayList<String>; ProcessBuilder's String...
-;; constructor is not resolved by the compiler for a String[] argument,
-;; so the List form is the one that works.
+;; The command list is an ArrayList<String>.  ProcessBuilder(List<String>)
+;; is used here; ProcessBuilder(String...) with an explicit String[] also
+;; works now and is covered by tests/java.scm.
 (define (run-java classpath-prefix class . args)
   (let* ((cp (string-append classpath-prefix ":" (run-classpath)))
          (all (cons (java-exe) (cons "-cp" (cons cp (cons class args)))))
@@ -93,7 +93,8 @@
 (check-true "cli-help-output" (text-contains? (out-of r-help) "-e <expr>"))
 
 ;; Removed features still fail with a named message and a non-zero
-;; status (3.2, 16.4).  The manual says exit 1; this JVM reports 255.
+;; status (3.2, 16.4).  The manual's 3.5 says 255; the checks accept any
+;; non-zero status so a JVM that maps the exit differently still passes.
 (define r-w (kawa-run "-w"))
 (check-true "cli-w-nonzero" (> (code-of r-w) 0))
 (check-true "cli-w-message" (combined-contains? r-w "not available"))
@@ -120,6 +121,13 @@
 (check "cli-script-exit" 0 (code-of r-script))
 (check-true "cli-script-output"
             (text-contains? (out-of r-script) "script-ok"))
+
+;; The spaced form is also accepted when a file argument follows; a
+;; bare "--script 3" still treats 3 as the file name.
+(define r-script-spaced (kawa-run "--script" "1" script-file))
+(check "cli-script-spaced-exit" 0 (code-of r-script-spaced))
+(check-true "cli-script-spaced-output"
+            (text-contains? (out-of r-script-spaced) "script-ok"))
 
 ;;; ---------------------------------------------------------------------
 ;;; 3.2 + 22.2 --target picks the class-file major version (44 + N).
@@ -154,11 +162,35 @@
 (check "cli-main-run-exit" 0 (code-of r-main))
 (check-true "cli-main-output" (text-contains? (out-of r-main) "main-ok"))
 
+;;; ---------------------------------------------------------------------
+;;; Diagnosed class-method limits: these used to emit a class the JVM
+;;; rejected (ClassFormatError / VerifyError); now they are ordinary
+;;; compile-time errors with a message.
+;;; ---------------------------------------------------------------------
+
+(define bad-init-source "tmp/tests/CliBadObjInit.scm")
+(write-text-file bad-init-source
+                 "(object (java.lang.Object)\n  ((*init* (a ::int)) a))\n")
+(define r-bad-init (kawa-run bad-init-source))
+(check-true "cli-object-init-nonzero" (> (code-of r-bad-init) 0))
+(check-true "cli-object-init-message"
+            (combined-contains? r-bad-init "cannot take required arguments"))
+
+(define bad-key-source "tmp/tests/CliBadKey.scm")
+(write-text-file bad-key-source
+                 "(define-simple-class CliKey ()\n  ((g (a ::int) #!key b) ::int a))\n")
+(define r-bad-key (kawa-run bad-key-source))
+(check-true "cli-key-nonzero" (> (code-of r-bad-key) 0))
+(check-true "cli-key-message"
+            (combined-contains? r-bad-key "#!key is not supported"))
+
 ;;; Clean up the files this test wrote.
 (delete-if-present target-source)
 (delete-if-present target-class)
 (delete-if-present main-source)
 (delete-if-present main-class)
 (delete-if-present script-file)
+(delete-if-present bad-init-source)
+(delete-if-present bad-key-source)
 
 (finish!)
